@@ -1,6 +1,6 @@
 # QSODesk – Architektur & Entwicklerhinweise
 
-> Stand: 1.0.1
+> Stand: 1.1.0
 > Ziel: große Funktionsbereiche getrennt entwickeln, ohne die zentrale `app.py` wieder wachsen zu lassen.
 
 ## Überblick
@@ -106,6 +106,9 @@ usage_stats.py
 | `feature_dxpeditions.py` | Aktive DXpeditionen (DA6IT.de-Kalender, Spots, Gearbeitet-Status) |
 | `feature_spaceweather.py` | Funkwetter: HamQSL-Zeile im Kopfbereich (SFI/K/A, Bandampel, Tooltip), stündlicher Abruf, SFI/A_INDEX/K_INDEX in neue QSOs |
 | `feature_udp.py` | UDP-/WSJT-X-Live-Logging |
+| `feature_nexus.py` | Nexus-Abgleich: Karte, Timer, Worker |
+| `feature_nexus_engine.py` | ein Abgleichlauf mit Nexus ohne Tk: Import, Senden, Gedächtnis (`nexus_seen`, `nexus_local`) |
+| `feature_nexus_data.py` | Nexus ohne Tk: Einstellungen, Lesen von `log.adi`, Zuordnung, Datagramme |
 | `feature_backup.py` | Backup/Restore |
 | `feature_settings.py` | Einstellungsseiten |
 | `app_common.py` | kleine, UI-unabhängige gemeinsame Helfer |
@@ -385,13 +388,13 @@ Der Verzeichnisname wird aus `appVersion` erzeugt.
 Beispiel:
 
 ```go
-appVersion = "1.0.1"
+appVersion = "1.1.0"
 ```
 
 ergibt:
 
 ```text
-app-v101
+app-v110
 ```
 
 Damit muss der Runtime-Pfad beim nächsten Release nicht mehr separat von Hand geändert werden.
@@ -425,13 +428,13 @@ Mindestens diese beiden Werte müssen übereinstimmen:
 `logger_core.py`:
 
 ```python
-VERSION = "1.0.1"
+VERSION = "1.1.0"
 ```
 
 `bootstrap_windows.go`:
 
 ```go
-appVersion = "1.0.1"
+appVersion = "1.1.0"
 ```
 
 Das Windows-Buildscript prüft diesen Zustand absichtlich und bricht bei einem Konflikt ab.
@@ -570,6 +573,7 @@ Grundregeln:
 - Dubletten erkennen,
 - Stations-/Profilzuordnung beachten,
 - WSJT-X-Datei vor Änderungen sichern,
+- Dateien von Nexus nur lesen, nie schreiben, sperren oder umbenennen,
 - ADIF bleibt maßgebliche lokale QSO-Datenquelle,
 - SQLite speichert Einstellungen, Sync-Metadaten und Zuordnungen.
 

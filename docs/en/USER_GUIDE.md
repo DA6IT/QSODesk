@@ -1,4 +1,4 @@
-# User guide — DA6IT QSODesk 1.0.1
+# User guide — DA6IT QSODesk 1.1.0
 
 [Deutsch](../USER_GUIDE.md) · **English**
 
@@ -214,6 +214,31 @@ QSODesk remains the local merge hub. Missing QSOs are added between QSODesk and 
 Before `wsjtx_log.adi` is changed, the logger creates a timestamped backup. Duplicate matching uses callsign, band, mode and a small time tolerance. A clearly foreign `STATION_CALLSIGN` is not imported into the active Logger profile. When the WSJT-X record has no station callsign, the active Logger identity and available station defaults can be filled in.
 
 File synchronization and **UDP Logging** are complementary: UDP provides live status and `QSO Logged` events while WSJT-X is running, while file synchronization reconciles the persistent WSJT-X log.
+### Sync with Nexus
+
+If you use **Nexus** (KD9TAW) next to QSODesk, QSODesk can sync both logbooks. The feature is off by default and set per profile. Both programs must run on the same PC and use the same station callsign.
+
+**Setup:** open **Interfaces → Nexus**, switch on **Sync with Nexus** and click **Sync now**. This saves the settings of the card. QSODesk normally finds `log.adi` by itself: in `%APPDATA%\tempo` on Windows and in `~/.config/tempo` on Linux and macOS. If you use a profile in Nexus, the folder is called `tempo-<profile>`; choose the file with **…** in that case.
+
+| Direction | What happens |
+| --- | --- |
+| **Take over QSOs from Nexus** | QSODesk reads `log.adi` and adds missing QSOs. They then go through the normal Wavelog sync. |
+| **Send new QSOs to Nexus** | QSODesk sends QSOs missing in Nexus to the UDP port of Nexus (default 2239). |
+
+Once switched on, the sync runs at program start, shortly after every saved QSO and whenever one of the two logbooks changes (checked every 30 seconds). The **Sync Nexus** button is also on the **Logbook & Sync** page.
+
+Good to know:
+
+- QSODesk only **reads** the files of Nexus and never changes them.
+- Nexus does not confirm what it receives. A QSO counts as arrived once it is in `log.adi`. Until then the status line shows “sent, not in Nexus yet”, and QSODesk sends it up to five times with growing pauses.
+- If **more than 25 QSOs** are missing in Nexus, for example on the first sync, QSODesk does not send them one by one. Click **Save ADIF for Nexus …** and read the file in Nexus with “Import ADIF”.
+- **Deleted QSOs** do not come back through the sync, whichever side you delete them on. The QSO stays on the other side; delete it there yourself if needed.
+- **Edits** to existing QSOs are not transferred.
+- QSOs with another station callsign and test entries with your own callsign as the other station are skipped and counted.
+- Nexus also uploads received QSOs to its own online services if they are switched on there. If Wavelog or QSODesk does your uploads, switch these services off in Nexus.
+
+If Nexus is not running, there is no error message. The status line on the card shows the last state.
+
 ## 11. Settings and online services
 
 **Settings → Station & log files** stores operator/station identity, local defaults and the local log path. Since v1.0.0 all connections have their own menu entry **Interfaces**; saved values are kept when updating. **Wavelog** there holds the API URL/token, the selected Wavelog station profile and the automatic sync options. **Callbook** chooses Wavelog or direct QRZ.com and automatic lookup. QRZ direct lookup works independently from Wavelog but may require a QRZ XML subscription. Personal eQSL credentials are entered under **Online logbooks**; independently, the QSL Card Manager downloads the eQSL member list without those credentials for local recommendations. **DX spotter & xOTA** contains the DX spotting connection and the xOTA source URLs. **More** leads to UDP Logging, CAT Setup and DX Cluster.

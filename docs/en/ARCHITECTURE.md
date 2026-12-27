@@ -1,6 +1,6 @@
 # QSODesk — architecture and developer notes
 
-> Version: 1.0.1
+> Version: 1.1.0
 > Goal: keep large functional areas independently maintainable without growing `app.py` back into a monolith.
 
 ## Overview
@@ -83,6 +83,9 @@ usage_stats.py
 | `feature_dxpeditions.py` | Active DXpeditions (DA6IT.de calendar, spots, worked status) |
 | `feature_spaceweather.py` | Space weather: HamQSL header line (SFI/K/A, band traffic lights, tooltip), hourly download, SFI/A_INDEX/K_INDEX in new QSOs |
 | `feature_udp.py` | UDP and WSJT-X live logging |
+| `feature_nexus.py` | Nexus sync: card, timer, worker |
+| `feature_nexus_engine.py` | one Nexus sync run without Tk: import, sending, memory (`nexus_seen`, `nexus_local`) |
+| `feature_nexus_data.py` | Nexus without Tk: settings, reading `log.adi`, matching, datagrams |
 | `feature_backup.py` | backup and restore |
 | `feature_settings.py` | settings pages |
 | `app_common.py` | small shared UI-independent helpers |
@@ -119,7 +122,7 @@ The Windows executable is a Go launcher. `bootstrap_windows.go` embeds all `feat
 
 Non-feature modules such as `app_common.py`, `ui_theme.py`, `dialogs.py`, `wsjtx_sync.py`, `qsl_eqsl.py` and `usage_stats.py` must be embedded explicitly.
 
-The runtime directory is derived from `appVersion`. For example, `1.0.1` becomes `app-v101`, so a new release does not require a second hard-coded runtime-path update.
+The runtime directory is derived from `appVersion`. For example, `1.1.0` becomes `app-v110`, so a new release does not require a second hard-coded runtime-path update.
 
 Linux and macOS use PyInstaller with `app.py`; normal Python imports are discovered automatically, but real platform builds still need release smoke testing.
 
@@ -129,12 +132,12 @@ At minimum these values must match:
 
 ```python
 # logger_core.py
-VERSION = "1.0.1"
+VERSION = "1.1.0"
 ```
 
 ```go
 // bootstrap_windows.go
-appVersion = "1.0.1"
+appVersion = "1.1.0"
 ```
 
 The Windows build script verifies this relationship. `whats_new.py`, changelogs, user guides and release notes should be updated for every published version.
@@ -209,6 +212,7 @@ Core rules:
 - Wavelog downloads remain station-profile scoped
 - WSJT-X synchronization adds missing contacts and protects station-profile boundaries
 - `wsjtx_log.adi` is backed up before the logger modifies it
+- Nexus files are only read, never written, locked or renamed
 
 ## Release smoke test
 

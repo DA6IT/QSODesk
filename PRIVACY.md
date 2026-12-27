@@ -61,6 +61,7 @@ The application transfers data when a feature requiring a network connection is 
 - **xOTA data:** Public POTA, SOTA and WWFF reference catalogues may be downloaded. An explicitly requested online location lookup sends the selected latitude and longitude to the OpenStreetMap Nominatim service. Opening POTA Map or another reference page launches the user's browser.
 - **External links:** Opening the project website, GitHub, support links or documentation is an explicit user action and is subject to the destination site's policy.
 - **Local integrations:** CAT/Hamlib and WSJT-X/ADIF UDP normally communicate locally or with an address chosen by the user. The application does not relay this traffic through a project-operated server.
+- **Nexus sync (from version 1.1.0, off by default):** When the user switches it on for a logger profile, the application reads the Nexus logbook file (`log.adi`) on the same computer and sends newly logged QSOs to Nexus at `127.0.0.1`. This traffic does not leave the computer. A QSO sent this way contains the logged contact data including name, QTH and comment, but not the notes. Nexus itself may upload received QSOs to the online services the user has switched on there.
 
 Relevant third-party policies include:
 

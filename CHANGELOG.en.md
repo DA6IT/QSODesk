@@ -2,10 +2,15 @@
 
 [Deutsch](CHANGELOG.md) · **English**
 
-## 1.0.2 — unreleased
+## 1.1.0 — unreleased
+
+### Added
+
+- **Sync with Nexus (KD9TAW):** new card **Interfaces → Nexus**, off by default and set per profile. QSODesk takes over missing QSOs from the Nexus logbook (`log.adi`, only read) and sends new QSOs to the UDP port of Nexus (2239). Each direction can be switched off. A deleted QSO does not come back through the sync; edits to existing QSOs are not transferred. If more than 25 QSOs are missing in Nexus, QSODesk saves them as an ADIF file for “Import ADIF” in Nexus.
 
 ### Fixed
 
+- **ADIF import:** files that count field lengths in bytes (from Nexus, for example) are now read correctly with umlauts and other special characters. Such a value used to get an extra `<`, and the field after it was lost.
 - **ADIF:** FT8 is now written as `MODE=FT8`, as the ADIF standard specifies; it used to be `MFSK` with `SUBMODE=FT8`. Some programs, Nexus for example, took such QSOs over as plain “MFSK” and added them a second time on the next import. JTTY is written as `MFSK` with `SUBMODE=JTTY`. Existing log files stay readable and are converted the next time they are written; nothing changes for the Wavelog sync.
 
 ## 1.0.1 — 2026-12-26

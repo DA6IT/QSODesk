@@ -534,6 +534,31 @@ Beim nativen WSJT-X-Protokoll verarbeitet der Logger zusätzlich die laufenden S
 
 Fehlen bei einem über WSJT-X oder den ADIF/UDP-Broadcast empfangenen QSO Name, Locator oder QTH, ergänzt der Logger diese Angaben im Hintergrund über die unter **Schnittstellen → Callbook** gewählte Quelle. Bereits vom sendenden Programm gelieferte Werte werden niemals überschrieben. Das QSO wird aus Sicherheitsgründen vor der Abfrage lokal gespeichert; ohne Internet oder bei einem Lookup-Fehler bleibt es unverändert erhalten. Die automatische Ergänzung folgt der Einstellung **Bei vollständigem Rufzeichen automatisch abfragen**. Ein Batch-ADIF-Import löst bewusst keine massenhaften Online-Abfragen aus.
 
+### 13.1 Abgleich mit Nexus
+
+Nutzt du neben QSODesk das Programm **Nexus** (KD9TAW), kann QSODesk beide Logbücher abgleichen. Die Funktion ist standardmäßig aus und gilt je Profil. Beide Programme müssen auf demselben PC laufen und dasselbe Stationsrufzeichen verwenden.
+
+**Einrichten:** Öffne **Schnittstellen → Nexus**, schalte **Mit Nexus abgleichen** ein und klicke **Jetzt abgleichen**. QSODesk speichert dabei die Einstellungen dieser Karte und findet `log.adi` normalerweise selbst: unter Windows in `%APPDATA%\tempo`, unter Linux und macOS in `~/.config/tempo`. Nutzt du in Nexus ein eigenes Profil, heißt der Ordner `tempo-<Profil>`; wähle die Datei dann über **…** aus.
+
+| Richtung | Was passiert |
+| --- | --- |
+| **QSOs aus Nexus übernehmen** | QSODesk liest `log.adi` und legt fehlende QSOs an. Danach laufen sie durch den normalen Wavelog-Sync. |
+| **Neue QSOs an Nexus senden** | QSODesk sendet QSOs, die in Nexus fehlen, an den UDP-Port von Nexus (Standard 2239). |
+
+Nach dem Einschalten läuft der Abgleich beim Programmstart, kurz nach jedem gespeicherten QSO und sobald sich eines der beiden Logbücher ändert (Prüfung alle 30 Sekunden). Den Knopf **Nexus abgleichen** findest du auch auf der Seite **Logbuch & Sync**.
+
+Gut zu wissen:
+
+- QSODesk **liest** die Dateien von Nexus nur und verändert sie nie.
+- Nexus bestätigt den Empfang nicht. Ein QSO gilt erst als angekommen, wenn es in `log.adi` steht. Bis dahin zeigt die Statuszeile „gesendet, noch nicht in Nexus angekommen“, und QSODesk sendet es bis zu fünfmal mit wachsendem Abstand.
+- Fehlen in Nexus **mehr als 25 QSOs**, zum Beispiel beim ersten Abgleich, sendet QSODesk sie nicht einzeln. Klicke **ADIF für Nexus speichern …** und lies die Datei in Nexus mit „Import ADIF“ ein.
+- **Gelöschte QSOs** kommen durch den Abgleich nicht zurück, egal auf welcher Seite du sie löschst. Auf der anderen Seite bleibt das QSO stehen; lösche es dort bei Bedarf selbst.
+- **Änderungen** an vorhandenen QSOs werden nicht übertragen.
+- QSOs mit einem anderen Stationsrufzeichen und Testeinträge mit deinem eigenen Rufzeichen als Gegenstation werden übersprungen und gezählt.
+- Nexus lädt empfangene QSOs auch zu seinen eigenen Online-Diensten hoch, wenn sie dort eingeschaltet sind. Lässt du Wavelog oder QSODesk hochladen, schalte die Dienste in Nexus aus.
+
+Läuft Nexus nicht, erscheint keine Fehlermeldung. Die Statuszeile auf der Karte zeigt den letzten Stand.
+
 ## 14. Lokale Daten sichern und wiederherstellen
 
 Unter **Einstellungen → Allgemein → Daten & Backup** erstellt **Backup erstellen** ein portables ZIP. Enthalten sind alle Logger-Profile, app-weiten Einstellungen, profilbezogenen Datenbanken und auch ADI-Dateien aus extern gewählten Logverzeichnissen. Weil gespeicherte Tokens und Passwörter enthalten sein können, muss das ZIP wie ein Zugangsschlüssel geschützt aufbewahrt werden.

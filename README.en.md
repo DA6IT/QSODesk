@@ -62,6 +62,11 @@ Wavelog  ← QSODesk → WSJT-X
 ```
 
 Synchronization adds missing QSOs but never performs automatic deletions. The WSJT-X log is backed up before it is changed. Standard installations and `--rig-name` WSJT-X profiles can be selected, or the log path can be chosen manually. Startup, shutdown and manual synchronization are configured independently per Logger profile.
+
+## Sync with Nexus
+
+From version 1.1.0, QSODesk can sync its logbook with Nexus (KD9TAW) on the same PC: missing QSOs come from `log.adi`, new QSOs go to Nexus over UDP. The files of Nexus are only read. Switch it on under **Interfaces → Nexus**; see the [user guide](docs/en/USER_GUIDE.md#sync-with-nexus) for details.
+
 ## Choose the language
 
 Open **Settings → General → Language**, select **English** or **German**, save the settings and restart the application. The language is an application-wide preference and therefore applies to every station profile. Theme and QSO-notification settings are located on the same page.

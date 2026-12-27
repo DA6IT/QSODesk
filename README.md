@@ -62,6 +62,11 @@ Wavelog  ← QSODesk → WSJT-X
 ```
 
 Der Abgleich ergänzt fehlende QSOs, führt aber keine automatischen Löschungen durch. Vor Änderungen an der WSJT-X-Datei wird eine Sicherung angelegt. Standardinstallationen und mit `--rig-name` getrennte WSJT-X-Profile werden erkannt; alternativ kann der Pfad manuell gewählt werden. Start-, Beenden- und manueller Sync sind pro Logger-Profil getrennt konfigurierbar.
+
+## Abgleich mit Nexus
+
+Ab Version 1.1.0 gleicht QSODesk sein Logbuch auf Wunsch mit Nexus (KD9TAW) auf demselben PC ab: fehlende QSOs kommen aus `log.adi`, neue QSOs gehen per UDP an Nexus. Die Dateien von Nexus werden nur gelesen. Einschalten unter **Schnittstellen → Nexus**, Einzelheiten im [Benutzerhandbuch](docs/USER_GUIDE.md#131-abgleich-mit-nexus).
+
 ## xOTA und ADIF
 
 ![xOTA-Aktivierung mit Mehrfachreferenzen](docs/screenshots/xota.png)
