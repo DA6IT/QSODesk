@@ -10,6 +10,7 @@ from callbook import (
     CALLBOOK_SOURCE_DISABLED, CALLBOOK_SOURCE_QRZ, CALLBOOK_SOURCE_WAVELOG, CallbookError, QrzClient, lookup_candidate, normalize_wavelog_result,
 )
 from dx_cluster import DEFAULT_SPOTTER_HOST, DEFAULT_SPOTTER_PORT, DxClusterConfig, DxSpotterConfig
+from feature_nexus_data import save_nexus_settings
 from logger_core import WavelogClient, WavelogOnlineSettings
 from qsl_client import QSL_API_BASE, QslClient
 from ui_preferences import save_ui_preferences
@@ -684,6 +685,7 @@ class SettingsFeatureMixin:
         try:
             if self.set_power.get().strip():
                 float(self.set_power.get().replace(",", "."))
+            nexus_settings = self.nexus_panel.settings()  # checked before anything is written
             old_station_call = self._active_station_callsign()
             proposed_station_call = (
                 self.set_station.get().strip().upper()
@@ -740,7 +742,7 @@ class SettingsFeatureMixin:
             self.db.set_setting("xota_reverse_geocode_url", self.set_xota_geocode_url.get().strip())
             if hasattr(self, "wsjtx_settings_panel"):
                 self.wsjtx_settings_panel.save_to_db(self.db)
-            self.nexus_panel.save_to_db(self.db)
+            save_nexus_settings(self.db, nexus_settings)
             if hasattr(self, "online_services_panel"):
                 self.online_services_panel.save_to_db(self.db)
                 self.online_services_panel.reload(self.db)  # Wavelog hint, callsign
@@ -798,7 +800,7 @@ class SettingsFeatureMixin:
                 message += "\n\nSprache oder Theme werden nach dem nächsten Programmstart aktiv."
             messagebox.showinfo("Einstellungen", message, parent=self)
         except Exception as e:
-            messagebox.showerror("Einstellungen", str(e), parent=self)
+            messagebox.showerror("Einstellungen", self._tr(str(e)), parent=self)
 
     def choose_log_dir(self):
         p = filedialog.askdirectory(initialdir=self.set_log_dir.get() or str(self._profile_default_log_dir()), parent=self)

@@ -18,12 +18,16 @@ from feature_nexus_data import (
     parse_port, save_nexus_settings,
 )
 from feature_nexus_engine import NexusEngine, NexusResult
+from logger_core import refuse_log_folder
 
 NEXUS_STARTUP_MS = 5_000
 NEXUS_TICK_MS = 30_000
 NEXUS_SAVED_MS = 2_000  # after a QSO was saved here
 NEXUS_CONFIRM_MS = 8_000  # Nexus rewrites log.adi within 5 seconds
 NEXUS_SOON_MS = 3_000
+
+
+NOTHING_TO_SAVE_TEXT = "Es gibt keine QSOs, die in Nexus fehlen könnten. Es wurde keine Datei gespeichert."
 
 
 class NexusFeatureMixin:
@@ -54,6 +58,7 @@ class NexusFeatureMixin:
         """Settings were saved: start, keep or stop the background check."""
         self._nexus_stop()
         self._nexus_settings = load_nexus_settings(self.db)
+        self.nexus_panel.load(self._nexus_settings)
         self._nexus_show_result()
         self._nexus_schedule(NEXUS_SOON_MS)
 
@@ -184,28 +189,39 @@ class NexusFeatureMixin:
             self.sync_operation = self.sync_reason = ""
         if self.closing:
             return
+        delay: int | None = NEXUS_TICK_MS
+        try:
+            delay = self._nexus_finish_run(generation, result, error, manual, held_sync)
+        except Exception as exc:
+            # Whatever fails in the window: the next check must take place.
+            write_startup_log("Nexus-Abgleich, Anzeige: " + repr(exc))
+        finally:
+            if delay is not None:
+                self._nexus_schedule(delay)
+
+    def _nexus_finish_run(
+        self, generation: int, result: NexusResult | None, error: str, manual: bool, held_sync: bool,
+    ) -> int | None:
+        """Show the result; returns when to check again (None: not from here)."""
+        if held_sync and self.close_requested:
+            self._begin_close_sequence()
+            return None
         if result is not None and result.imported:
             self.refresh_qsos()
             self.refresh_stats()
             self._local_sync_change()
-        if held_sync and self.close_requested:
-            self._begin_close_sequence()
-            return
         if generation != self._nexus_generation:
             # Profile or settings changed meanwhile; their own timer runs.
-            if self._nexus_manual_wanted:
-                self._nexus_schedule(0)
-            return
+            return 0 if self._nexus_manual_wanted else None
         if error:
             result = NexusResult(problem="error")
         if result is None:
-            self._nexus_schedule(NEXUS_TICK_MS)
-            return
+            return NEXUS_TICK_MS
         self._nexus_log_result(result, error)
         self._nexus_show_result(failed=bool(error))
         if manual or result.imported or result.sent:
             self._nexus_status(self._nexus_short_text(result))
-        self._nexus_schedule(self._nexus_next_delay(result))
+        return self._nexus_next_delay(result)
 
     def _nexus_next_delay(self, result: NexusResult) -> int:
         if self._nexus_manual_wanted:
@@ -279,19 +295,29 @@ class NexusFeatureMixin:
             messagebox.showerror("Nexus", self._tr(str(exc)), parent=self)
             return
         engine = self._nexus_engine or NexusEngine(self.store, self.db)
-        everything = not (engine.last_result().get("offer") or engine.last_result().get("open"))
-        if everything and not messagebox.askyesno(
-            "Nexus",
-            self._tr("Laut letztem Abgleich fehlt in Nexus nichts. Trotzdem das ganze Logbuch speichern, "
-                     "zum Beispiel für ein neu eingerichtetes Nexus?"),
-            parent=self,
-        ):
+        everything = engine.count_for_file() == 0
+        if everything and engine.count_for_file(everything=True) == 0:
+            messagebox.showinfo("Nexus", self._tr(NOTHING_TO_SAVE_TEXT), parent=self)
             return
+        if everything:
+            refused = int(engine.last_result().get("refused") or 0)
+            question = self._tr(
+                "Laut letztem Abgleich fehlt in Nexus nichts. Trotzdem das ganze Logbuch speichern, "
+                "zum Beispiel für ein neu eingerichtetes Nexus?")
+            if refused:
+                question = self._tr("{n} von Nexus als doppelt abgelehnt").format(n=refused) + ".\n\n" + question
+            if not messagebox.askyesno("Nexus", question, parent=self):
+                return
         target = filedialog.asksaveasfilename(
             title=self._tr("ADIF für Nexus speichern"), defaultextension=".adi", initialfile="qsodesk-nexus.adi",
             filetypes=((self._tr("ADIF-Datei"), "*.adi"), (self._tr("Alle Dateien"), "*.*")), parent=self,
         )
         if not target:
+            return
+        try:
+            refuse_log_folder(Path(target), self.profile_manager.log_dirs())
+        except ValueError as exc:
+            messagebox.showerror("Nexus", self._tr(str(exc)), parent=self)
             return
 
         def worker():
@@ -311,6 +337,9 @@ class NexusFeatureMixin:
             return
         if error:
             messagebox.showerror("Nexus", self._tr(error), parent=self)
+            return
+        if not count:
+            messagebox.showinfo("Nexus", self._tr(NOTHING_TO_SAVE_TEXT), parent=self)
             return
         messagebox.showinfo(
             "Nexus",
@@ -353,8 +382,10 @@ class NexusSettingsPanel(ttk.Frame):
         path_row.grid(row=3, column=0, sticky="ew")
         path_row.columnconfigure(0, weight=1)
         ttk.Entry(path_row, textvariable=self.path_var).grid(row=0, column=0, sticky="ew")
-        ttk.Button(path_row, text="…", width=3, style="Secondary.TButton", command=self._browse).grid(row=0, column=1, padx=(6, 0))
-        ttk.Button(path_row, text="Suchen", style="Secondary.TButton", command=self._find).grid(row=0, column=2, padx=(6, 0))
+        ttk.Button(path_row, text="…", width=3, style="Secondary.TButton", command=self._browse).grid(
+            row=0, column=1, padx=(6, 0))
+        ttk.Button(path_row, text="Suchen", style="Secondary.TButton", command=self._find).grid(
+            row=0, column=2, padx=(6, 0))
         ttk.Checkbutton(left, text="QSOs aus Nexus übernehmen", variable=self.import_var).grid(
             row=4, column=0, sticky="w", pady=(10, 2))
         ttk.Checkbutton(left, text="Neue QSOs an Nexus senden", variable=self.export_var).grid(
@@ -429,11 +460,17 @@ class NexusSettingsPanel(ttk.Frame):
         self.export_var.set(settings.export_enabled)
 
     def settings(self) -> NexusSettings:
-        path = self.path_var.get().strip()
+        """What the card shows; ValueError for a bad port, but only when Nexus is on."""
+        path, enabled = self.path_var.get().strip(), bool(self.enabled_var.get())
+        try:
+            port = parse_port(self.port_var.get())
+        except ValueError:
+            if enabled:
+                raise
+            port = NEXUS_DEFAULT_PORT
         return NexusSettings(
-            enabled=bool(self.enabled_var.get()), log_path=Path(path).expanduser() if path else None,
-            port=parse_port(self.port_var.get()), import_enabled=bool(self.import_var.get()),
-            export_enabled=bool(self.export_var.get()),
+            enabled=enabled, log_path=Path(path).expanduser() if path else None, port=port,
+            import_enabled=bool(self.import_var.get()), export_enabled=bool(self.export_var.get()),
         )
 
     def save_to_db(self, db) -> None:
