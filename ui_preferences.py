@@ -911,3 +911,77 @@ PHRASES = (
     ("Noch nicht mit Wavelog verknüpft", "Not linked with Wavelog yet"),
     *PHRASES,
 )
+
+
+# Nexus logbook sync (v1.1.0, feature_nexus*.py).
+ENGLISH.update({
+    "Nexus-Logbuch": "Nexus logbook",
+    "Mit Nexus abgleichen": "Sync with Nexus",
+    "Nexus abgleichen": "Sync Nexus",
+    "Logdatei von Nexus (log.adi, wird nur gelesen)": "Nexus log file (log.adi, only read)",
+    "Suchen": "Find",
+    "QSOs aus Nexus übernehmen": "Take over QSOs from Nexus",
+    "Neue QSOs an Nexus senden": "Send new QSOs to Nexus",
+    "UDP-Port von Nexus": "Nexus UDP port",
+    "Jetzt abgleichen": "Sync now",
+    "ADIF für Nexus speichern …": "Save ADIF for Nexus …",
+    "ADIF für Nexus speichern": "Save ADIF for Nexus",
+    "Gut zu wissen": "Good to know",
+    "Nexus lädt empfangene QSOs auch zu seinen eigenen Online-Diensten hoch, wenn sie dort eingeschaltet "
+    "sind. Lässt du Wavelog oder QSODesk hochladen, schalte die Dienste in Nexus aus.":
+        "Nexus also uploads received QSOs to its own online services if they are switched on there. "
+        "If Wavelog or QSODesk does your uploads, switch these services off in Nexus.",
+    "Nur neue QSOs werden übertragen. Änderungen und Löschungen bleiben auf der Seite, auf der du sie "
+    "machst; ein gelöschtes QSO kommt durch den Abgleich nicht zurück.":
+        "Only new QSOs are transferred. Edits and deletions stay on the side where you make them; "
+        "a deleted QSO does not come back through the sync.",
+    "Beide Programme laufen auf diesem PC mit demselben Stationsrufzeichen. In Nexus muss der Empfang "
+    "von QSOs anderer Programme eingeschaltet sein (Standard, Port 2239). Fehlen dort mehr als 25 QSOs, "
+    "speichere sie als ADIF-Datei und lies sie in Nexus mit „Import ADIF“ ein.":
+        "Both programs run on this PC with the same station callsign. Nexus must accept contacts other programs "
+        "log (default, port 2239). If more than 25 QSOs are missing there, save them as an ADIF file and "
+        "read it in Nexus with “Import ADIF”.",
+    "Bitte zuerst „Mit Nexus abgleichen“ einschalten.": "Please switch on “Sync with Nexus” first.",
+    "Nexus-Logbuch wird abgeglichen …": "Syncing with the Nexus logbook …",
+    "Nexus: {imported} übernommen · {sent} gesendet": "Nexus: {imported} taken over · {sent} sent",
+    "Beenden wartet auf den laufenden Nexus-Abgleich …": "Closing waits for the running Nexus sync …",
+    "Der Nexus-Port muss eine Zahl zwischen 1 und 65535 sein.": "The Nexus port must be a number between 1 and 65535.",
+    "Bitte eine neue Datei wählen, nicht das Logbuch selbst.": "Please choose a new file, not the logbook itself.",
+    "Laut letztem Abgleich fehlt in Nexus nichts. Trotzdem das ganze Logbuch speichern, "
+    "zum Beispiel für ein neu eingerichtetes Nexus?":
+        "According to the last sync, nothing is missing in Nexus. Save the whole logbook anyway, "
+        "for example for a newly installed Nexus?",
+    "{n} QSOs gespeichert:\n{file}\n\nBitte in Nexus über „Import ADIF“ einlesen. "
+    "Doppelte erkennt Nexus dabei selbst.":
+        "{n} QSOs saved:\n{file}\n\nPlease read the file in Nexus with “Import ADIF”. "
+        "Nexus recognizes duplicates itself.",
+    "Noch kein Abgleich mit Nexus.": "Not synced with Nexus yet.",
+    "Zuletzt geprüft: {at}": "Last checked: {at}",
+    "{n} QSOs in Nexus": "{n} QSOs in Nexus",
+    "zuletzt übernommen: {n} ({at})": "last taken over: {n} ({at})",
+    "zuletzt gesendet: {n} ({at})": "last sent: {n} ({at})",
+    "{n} QSOs fehlen in Nexus: bitte über „ADIF für Nexus speichern …“ übertragen":
+        "{n} QSOs are missing in Nexus: please transfer them with “Save ADIF for Nexus …”",
+    "{n} gesendet, noch nicht in Nexus angekommen": "{n} sent, not in Nexus yet",
+    "{n} noch zu senden": "{n} still to send",
+    "{n} in einer ADIF-Datei, noch nicht in Nexus": "{n} in an ADIF file, not in Nexus yet",
+    "{n} von Nexus nicht angenommen": "{n} not accepted by Nexus",
+    "{n} mit anderem Stationsrufzeichen übersprungen": "{n} skipped (other station callsign)",
+    "{n} mit dem eigenen Rufzeichen als Gegenstation übersprungen": "{n} skipped (own callsign as the other station)",
+    "{n} unvollständige Einträge übersprungen": "{n} incomplete entries skipped",
+    "Nexus läuft nicht oder nimmt keine QSOs an": "Nexus is not running or does not accept QSOs",
+    "log.adi wurde von einem anderen Programm geändert; bitte Nexus neu starten":
+        "log.adi was changed by another program; please restart Nexus",
+    "Nexus-Logbuch nicht gefunden (log.adi)": "Nexus logbook not found (log.adi)",
+    "Nexus-Logbuch ist noch leer": "The Nexus logbook is still empty",
+    "Nexus schreibt gerade, nächster Versuch folgt": "Nexus is writing, trying again shortly",
+    "Nexus-Logbuch ist unvollständig, nächster Versuch folgt": "The Nexus logbook is incomplete, trying again shortly",
+    "Nexus-Logbuch ist gerade nicht lesbar, nächster Versuch folgt":
+        "The Nexus logbook cannot be read right now, trying again shortly",
+    "Im Profil fehlt das Stationsrufzeichen": "The station callsign is missing in the profile",
+    "Diese Datei ist das Logbuch von QSODesk, bitte log.adi von Nexus wählen":
+        "This file is the QSODesk logbook, please choose log.adi of Nexus",
+    "Der Nexus-Port ist der UDP-Port von QSODesk, bitte 2239 verwenden":
+        "The Nexus port is the UDP port of QSODesk, please use 2239",
+    "Abgleich nicht möglich, Details in startup.log": "Sync not possible, details in startup.log",
+})

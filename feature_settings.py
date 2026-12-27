@@ -51,18 +51,21 @@ class SettingsFeatureMixin:
         online_tab = ttk.Frame(links, padding=(2, 12))
         qsl_tab = ttk.Frame(links, padding=(2, 12))
         wsjtx_tab = ttk.Frame(links, padding=(2, 12))
+        nexus_tab = ttk.Frame(links, padding=(2, 12))
         feeds_tab = ttk.Frame(links, padding=(2, 12))
         self.settings_wavelog_tab = wavelog_tab
         self.settings_online_logs_tab = online_logs_tab
         self.settings_wsjtx_tab = wsjtx_tab
+        self.settings_nexus_tab = nexus_tab
         links.add(wavelog_tab, text="Wavelog")
         links.add(online_logs_tab, text="Online-Logbücher")
         links.add(online_tab, text="Callbook")
         links.add(qsl_tab, text="QSL Card Manager")
         links.add(wsjtx_tab, text="WSJT-X / WS Sync")
+        links.add(nexus_tab, text="Nexus")
         links.add(feeds_tab, text="DX-Spotter & xOTA")
         for tab in (general_tab, station_tab, dx_alarm_tab, wavelog_tab, online_logs_tab, online_tab, qsl_tab,
-                    wsjtx_tab, feeds_tab):
+                    wsjtx_tab, nexus_tab, feeds_tab):
             tab.columnconfigure(0, weight=1)
             tab.columnconfigure(1, weight=1)
             tab.rowconfigure(0, weight=1)
@@ -558,6 +561,7 @@ class SettingsFeatureMixin:
             sticky="nsew",
         )
 
+        self._build_nexus_settings(nexus_tab)
         self._build_online_services_settings(online_logs_tab)
         self._build_dx_alarm_settings(dx_alarm_tab)
 
@@ -664,6 +668,7 @@ class SettingsFeatureMixin:
                 self.db,
                 language=self.language,
             )
+        self._nexus_load_settings_to_ui()
         if hasattr(self, "online_services_panel"):
             self.online_services_panel.reload(self.db)
         self._update_callbook_distance()
@@ -735,6 +740,7 @@ class SettingsFeatureMixin:
             self.db.set_setting("xota_reverse_geocode_url", self.set_xota_geocode_url.get().strip())
             if hasattr(self, "wsjtx_settings_panel"):
                 self.wsjtx_settings_panel.save_to_db(self.db)
+            self.nexus_panel.save_to_db(self.db)
             if hasattr(self, "online_services_panel"):
                 self.online_services_panel.save_to_db(self.db)
                 self.online_services_panel.reload(self.db)  # Wavelog hint, callsign
@@ -783,6 +789,7 @@ class SettingsFeatureMixin:
                 self._schedule_callbook_lookup(self.call_var.get().strip().upper(), force=True)
             self._reset_wavelog_monitor(delay_ms=300)
             self._restart_wavelog_gate_after_settings()
+            self._nexus_apply_settings()
             if hasattr(self, "_spacewx_render"):
                 self.after_idle(self._spacewx_render)  # locator may have changed
             self.status_var.set("Einstellungen gespeichert")

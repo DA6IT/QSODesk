@@ -395,6 +395,8 @@ class UdpFeatureMixin:
             qso = self._prepare_external_qso(event.qso)
             duplicate = find_duplicate_qso(self.store.scan(), qso)
             if duplicate is not None:
+                if hasattr(self, "_nexus_note_udp_qso"):
+                    self._nexus_note_udp_qso(event.client_id, duplicate)
                 if self.call_var.get().strip().upper() == qso["call"]:
                     self.clear_qso_form()
                     self.wsjtx_live_form_call = ""
@@ -408,6 +410,8 @@ class UdpFeatureMixin:
             if hasattr(self, "_spacewx_fill_new_qso"):
                 self._spacewx_fill_new_qso(qso)  # SFI/A/K before the record is stored
             saved = self.store.add(qso)
+            if hasattr(self, "_nexus_note_udp_qso"):
+                self._nexus_note_udp_qso(event.client_id, saved)
             self.db.ensure_local(saved["local_id"], qso_hash(saved))
             self._bind_active_xota_qso(saved)
             self._notify_qso_saved(saved)
@@ -517,3 +521,5 @@ class UdpFeatureMixin:
         self.status_var.set(f"UDP-QSO gespeichert: {current['call']} · {enrichment}")
         self.refresh_qsos()
         self._local_sync_change()
+        if hasattr(self, "_nexus_qso_saved"):
+            self._nexus_qso_saved()

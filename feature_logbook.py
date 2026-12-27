@@ -792,6 +792,8 @@ class LogbookFeatureMixin:
         # the next logbook refresh delivers the new worked index.
         if hasattr(self, "_dx_alarm_qso_saved"):
             self._dx_alarm_qso_saved(qso)  # never raises
+        if hasattr(self, "_nexus_qso_saved"):
+            self._nexus_qso_saved()
         try:
             notify_qso_logged(
                 qso,

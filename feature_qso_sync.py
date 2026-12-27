@@ -103,6 +103,10 @@ class QsoSyncFeatureMixin:
             second, text="Online-Logs abgleichen", style="Secondary.TButton", command=self.sync_online_services_now,
         )
         self.online_logs_button.pack(side="right")
+        self.nexus_sync_button = ttk.Button(
+            second, text="Nexus abgleichen", style="Secondary.TButton", command=self.sync_nexus_now,
+        )
+        self.nexus_sync_button.pack(side="right", padx=(0, 8))
         self.sync_label = tk.Label(second, text="", bg=theme.CARD, fg=theme.MUTED, font=("Segoe UI", 9), anchor="w")
         self.sync_label.pack(side="left", fill="x", expand=True)
 

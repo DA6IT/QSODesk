@@ -37,9 +37,13 @@ class LifecycleFeatureMixin:
             self._stop_dx_cluster_runtime(update_ui=False)
             self._stop_dx_spotter_runtime(update_ui=False)
             self._stop_udp_log_runtime(update_ui=False)
+            if hasattr(self, "_nexus_stop"):  # fake apps in tests lack the mixin
+                self._nexus_stop()
         if self.sync_busy:
             if self.sync_operation == "wsjtx":
                 self.status_var.set("Beenden wartet auf den laufenden WSJT-X/WS-Abgleich …")
+            elif self.sync_operation == "nexus":
+                self.status_var.set("Beenden wartet auf den laufenden Nexus-Abgleich …")
             elif self.sync_operation == "services":
                 # The running request finishes, so its result is still stored.
                 self.status_var.set("Beenden wartet auf den laufenden Online-Logbuch-Abgleich …")
@@ -103,6 +107,8 @@ class LifecycleFeatureMixin:
                 except Exception:
                     pass
                 setattr(self, job_name, None)
+        if hasattr(self, "_nexus_stop"):
+            self._nexus_stop()
         try:
             write_startup_log("Programm wird geschlossen")
             self._stop_cat_runtime(update_ui=False)

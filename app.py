@@ -30,6 +30,7 @@ from feature_dxpeditions import DxpeditionsFeatureMixin
 from feature_fastlog import FastLogFeatureMixin
 from feature_lifecycle import LifecycleFeatureMixin
 from feature_logbook import LogbookFeatureMixin
+from feature_nexus import NEXUS_STARTUP_MS, NexusFeatureMixin
 from feature_online_services import OnlineServicesFeatureMixin
 from feature_qsl_album import QslAlbumFeatureMixin
 from feature_profiles import ProfilesFeatureMixin
@@ -77,6 +78,7 @@ class LoggerApp(
     DxAlarmFeatureMixin,
     SpaceWeatherFeatureMixin,
     UdpFeatureMixin,
+    NexusFeatureMixin,
     BackupFeatureMixin,
     SettingsFeatureMixin,
     AppInstanceFeatureMixin,
@@ -140,6 +142,7 @@ class LoggerApp(
         self._init_rotor_feature()
         self._init_wavelog_gate_feature()
         self._init_udp_feature()
+        self._init_nexus_feature()
         self._init_dxcluster_feature()
         self._init_dxpeditions_feature()
         self._init_dxalarm_feature()
@@ -201,6 +204,10 @@ class LoggerApp(
         # feature's own hourly timer exists only while it is switched on.
         if hasattr(self, "_spacewx_startup"):  # fake apps in tests lack the mixin
             self.after(4000, self._spacewx_startup)
+        # Nexus logbook: after the optional startup syncs; own timer only
+        # while the sync is switched on in this profile.
+        if hasattr(self, "_nexus_startup"):  # fake apps in tests lack the mixin
+            self.after(NEXUS_STARTUP_MS, self._nexus_startup)
         self.after(
             3200,
             lambda: self._schedule_qsl_background_sync(
