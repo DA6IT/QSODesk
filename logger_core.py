@@ -28,7 +28,7 @@ from qso_duplicates import QsoMatcher
 from sync_write_buffer import DEFAULT_BATCH_SIZE as DEFAULT_SYNC_WRITE_BATCH, SyncWriteBuffer
 
 APP_NAME = "DA6IT QSODesk"
-VERSION = "1.0.1"
+VERSION = "1.0.2"
 ADIF_VERSION = "3.1.8"
 USER_AGENT = f"DA6IT-QSODesk/{VERSION}"
 APP_ID_FIELD = "APP_AFUTOOLS_ID"
@@ -900,7 +900,7 @@ def adif_header() -> str:
 
 # Frequent ADIF 3.1.x submodes and their MODE (subset of the ADIF spec).
 ADIF_SUBMODE_PARENTS = {
-    "Q65": "MFSK", "FST4": "MFSK", "FST4W": "MFSK", "JS8": "MFSK", "FSQCALL": "MFSK", "JTMS": "MFSK",
+    "Q65": "MFSK", "FST4": "MFSK", "FST4W": "MFSK", "JS8": "MFSK", "FSQCALL": "MFSK", "JTMS": "MFSK", "JTTY": "MFSK",
     "MFSK8": "MFSK", "MFSK16": "MFSK", "MFSK32": "MFSK", "FREEDV": "DIGITALVOICE", "M17": "DIGITALVOICE",
     "PSK63": "PSK", "PSK125": "PSK", "PSK250": "PSK", "BPSK31": "PSK", "QPSK31": "PSK", "QPSK63": "PSK",
     "PSK31": "PSK", "PCW": "CW", "ASCI": "RTTY", "OLIVIA 8/250": "OLIVIA", "OLIVIA 8/500": "OLIVIA",
@@ -914,7 +914,7 @@ def _mode_for_adif(mode: str) -> tuple[str, str | None]:
     mode = (mode or "").upper()
     if mode in ("USB", "LSB"):
         return "SSB", mode
-    if mode == "FT8" or mode == "FT4":
+    if mode == "FT4":
         return "MFSK", mode
     if mode == "JS8":
         return "MFSK", "JS8"
@@ -1010,7 +1010,10 @@ def merge_remote_into_local(base: dict[str, Any] | None, remote_local: dict[str,
 def qso_to_adif_fields(qso: dict[str, Any]) -> dict[str, Any]:
     mode, submode = _mode_for_adif(str(qso.get("mode") or ""))
     original_main, _, original_sub = str(qso.get("adif_main_mode") or "").upper().partition("/")
-    if submode is None and original_main and original_sub == mode and original_main != mode:
+    # FT8 is a MODE of its own in ADIF.  Up to v1.0.1 it was written as
+    # MFSK/FT8, so that pair from an older file is not carried on.
+    wrong_pair = (original_main, original_sub) == ("MFSK", "FT8")
+    if submode is None and original_main and original_sub == mode and original_main != mode and not wrong_pair:
         # Original pair from the ADIF file, still valid for this mode.
         mode, submode = original_main, original_sub
     elif submode is None and mode in ADIF_SUBMODE_PARENTS:

@@ -362,10 +362,6 @@ def upload_fields(qso: dict[str, Any], service: str, callsign: str) -> dict[str,
         # Lengths are counted in characters locally but bytes remotely.
         if value and value.isascii():
             out[name] = value
-    if (out.get("MODE"), out.get("SUBMODE")) == ("MFSK", "FT8"):
-        # ADIF: FT8 is a mode of its own (FT4 is a MFSK submode).  QRZ.com
-        # would store the local spelling as plain "MFSK".
-        out["MODE"] = out.pop("SUBMODE")
     if out.get("BAND", "").upper() == "SAT":
         del out["BAND"]
     if "BAND" not in out and out.get("FREQ"):

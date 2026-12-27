@@ -2,6 +2,12 @@
 
 **Deutsch** · [English](CHANGELOG.en.md)
 
+## [1.0.2] - unveröffentlicht
+
+### Fixed
+
+- **ADIF:** FT8 wird jetzt als `MODE=FT8` geschrieben, wie es der ADIF-Standard vorsieht, bisher als `MFSK` mit `SUBMODE=FT8`. Manche Programme, zum Beispiel Nexus, haben solche QSOs nur als „MFSK“ übernommen und beim erneuten Import doppelt angelegt. JTTY wird als `MFSK` mit `SUBMODE=JTTY` geschrieben. Vorhandene Logdateien bleiben lesbar und werden beim nächsten Schreiben umgestellt; am Abgleich mit Wavelog ändert sich nichts.
+
 ## [1.0.1] - 2026-12-26
 
 ### Fixed
