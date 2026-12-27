@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ipaddress
+import re
 import socket
 import struct
 import threading
@@ -20,6 +21,8 @@ WSJTX_HEARTBEAT = 0
 WSJTX_STATUS = 1
 WSJTX_QSO_LOGGED = 5
 WSJTX_LOGGED_ADIF = 12
+_EOH_RE = re.compile(r"<EOH\s*>", re.IGNORECASE)
+_PROGRAM_ID_RE = re.compile(r"<PROGRAMID:\d+[^>]*>([^<]*)", re.IGNORECASE)
 
 
 class ExternalLogError(RuntimeError):
@@ -76,6 +79,8 @@ class UdpLogEvent:
     source: str
     qso: dict[str, Any]
     sender: tuple[str, int]
+    # WSJT-X sender id or ADIF PROGRAMID, e.g. "WSJT-X", "Nexus".
+    client_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -310,7 +315,9 @@ def decode_udp_datagram(data: bytes, *, app_version: str = "") -> DecodedDatagra
     if b"<EOR" not in upper or b"<CALL:" not in upper:
         raise UnsupportedDatagram("Unbekanntes UDP-Datagramm")
     text = data.decode("utf-8-sig", errors="replace").replace("\x00", "")
-    return DecodedDatagram("ADIF-UDP", _adif_qsos(text))
+    header = _EOH_RE.split(text, maxsplit=1)
+    program = _PROGRAM_ID_RE.search(header[0]) if len(header) == 2 else None
+    return DecodedDatagram("ADIF-UDP", _adif_qsos(text), client_id=program.group(1).strip() if program else "")
 
 
 def _identity_frequency(value: Any) -> str:
@@ -412,7 +419,7 @@ class UdpLogReceiver:
                     on_status(UdpStatusEvent(decoded.source, decoded.status, sender))
                 if on_qso:
                     for qso in decoded.qsos:
-                        on_qso(UdpLogEvent(decoded.source, qso, sender))
+                        on_qso(UdpLogEvent(decoded.source, qso, sender, decoded.client_id))
             except UnsupportedDatagram:
                 continue
             except Exception as exc:

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import errno
 import socket
+import sys
 from dataclasses import dataclass
 
 # EADDRINUSE on macOS/BSD (48), Linux (98) and Windows (WSAEADDRINUSE 10048).
@@ -61,6 +62,34 @@ def local_tcp_port_answers(port: int, host: str = "127.0.0.1", timeout: float = 
             return True
     except OSError:
         return False
+
+
+def local_udp_port_used(port: int, host: str = "127.0.0.1", timeout: float = 0.2) -> bool:
+    """True when a program listens on the local UDP port ``host:port``.
+
+    An empty datagram to a closed local port is answered with "port
+    unreachable".  That is tried first, so the port is not occupied for even a
+    moment while its owner may just be starting; only without such an answer
+    is the port tried by binding it.
+    """
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        probe.settimeout(timeout)
+        try:
+            probe.connect((host, int(port)))
+            probe.send(b"")
+            probe.recv(1)
+        except socket.timeout:
+            pass
+        except OSError:
+            return False
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        try:
+            probe.bind((host, int(port)))
+        except OSError as exc:
+            return is_address_in_use(exc)
+    # Windows lets a program bind 127.0.0.1 beside a listener on all adapters,
+    # so a free bind proves nothing there; the missing rejection does.
+    return sys.platform == "win32"
 
 
 @dataclass(frozen=True)
