@@ -402,6 +402,7 @@ class SyncTests(NexusCase):
 
         with mock.patch.object(self.engine, "_add_to_store", late):
             self.assertEqual(self.run_sync().imported, 0)
+        self.assertEqual(self.run_sync(60).refused, 0)
         self.assert_quiet()
         self.assertEqual(self.local_calls(), ["OE1ABC"])
 
@@ -512,6 +513,14 @@ class SyncTests(NexusCase):
         self.save("OE1ABC", rst_sent=qso["rst_sent"], rst_rcvd=qso["rst_rcvd"])
         result = self.run_sync(60)
         self.assertEqual((result.imported, result.sent, result.refused), (0, 0, 0))
+        self.nexus.log_qso("OE1ABC", START + 200, RST_SENT="+12", RST_RCVD="+13")
+        self.assertEqual(self.run_sync(60).imported, 1)
+        self.assert_quiet()
+
+    def test_new_contact_after_the_first_was_deleted_in_nexus(self):
+        self.nexus.log_qso("OE1ABC")
+        self.run_sync()
+        self.nexus.delete("OE1ABC")
         self.nexus.log_qso("OE1ABC", START + 200, RST_SENT="+12", RST_RCVD="+13")
         self.assertEqual(self.run_sync(60).imported, 1)
         self.assert_quiet()

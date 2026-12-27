@@ -344,7 +344,7 @@ class NexusEngine:
 
         missing, repeats = self._missing_and_repeats(usable, links)
         news.update({index: "" for index, other in repeats.items() if other in links})
-        self._remember_match(own_local, usable, states, set(pairs.values()), news)
+        self._remember_match(own_local, usable, states, set(links.values()), news)
         return links, missing, repeats
 
     def _pair_by_app_id(
@@ -407,7 +407,7 @@ class NexusEngine:
 
     def _remember_match(
         self, own_local: dict[str, Contact], usable: list[NexusRecord], states: dict[str, dict],
-        paired: set[str], news: dict[int, str],
+        linked: set[str], news: dict[int, str],
     ) -> None:
         """Note which QSOs Nexus has, and which it would refuse as duplicates."""
         in_nexus = ContactIndex()
@@ -418,7 +418,7 @@ class NexusEngine:
             row = states.get(local_id) or _NEW_STATE
             if row["state"] in (PRESENT, ORIGIN):
                 continue
-            if local_id in paired:
+            if local_id in linked:
                 present.append(local_id)
             elif any(contact.refused_beside(other) for other, _value in in_nexus.beside(contact)):
                 if row["state"] != REFUSED:

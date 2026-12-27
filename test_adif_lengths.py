@@ -163,6 +163,10 @@ class ForeignLengthTests(unittest.TestCase):
             with self.subTest(header=header):
                 self.assertEqual(parse_foreign_adif(header + record_text)[0]["NAME"], name)
 
+    def test_mirror_of_nexus_always_counts_bytes(self):
+        text = "<APP_NEXUS_MIRROR:2>45\n<EOH><CALL:4>DL1A<NAME:5>Jörg;<EOR>"
+        self.assertEqual(parse_foreign_adif(text)[0]["NAME"], "Jörg")
+
     def test_the_file_decides_for_a_record_that_fits_both_ways(self):
         # Read as characters, the name would take in the complete next field.
         double = ("<APP_AFUTOOLS_ID:1>x<CALL:6>DL1ABC" + adif_field_utf8("NAME", 'Александр "ALEX" Лизоркин')
