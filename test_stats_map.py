@@ -1,6 +1,7 @@
 """Tests for the statistics world map (feature_stats_map, v0.26.0)."""
 from __future__ import annotations
 
+import gc
 import hashlib
 import json
 import math
@@ -787,6 +788,11 @@ class StatsMapViewTests(TestCase):
         texts = [view.canvas.itemcget(item, "text") for item in view.canvas.find_withtag("empty")
                  if view.canvas.type(item) == "text"]
         self.assertEqual(texts, ["No QSOs"])
+
+
+def tearDownModule() -> None:
+    # Free the destroyed windows here, not in a worker thread of a later test.
+    gc.collect()
 
 
 if __name__ == "__main__":

@@ -86,6 +86,9 @@ class NexusAppTests(unittest.TestCase):
             app._finalize_close()
         except tk.TclError:
             pass
+        # The recorded dialog calls hold the window (parent=...); it must be
+        # freed here, not by the garbage collector in some worker thread.
+        self.dialogs.reset_mock()
         del app
         gc.collect()
 

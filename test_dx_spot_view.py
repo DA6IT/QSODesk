@@ -6,6 +6,7 @@ continuous stream of new spots.
 """
 from __future__ import annotations
 
+import gc
 import tkinter as tk
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -378,6 +379,11 @@ class SpotTableTests(TestCase):
         self.assertLessEqual(app.dx_cluster_tree.column("comment", "minwidth"), 160)
         # Font size is unchanged in this harness, so measured widths stay.
         self.assertEqual(app.dx_cluster_tree.column("dx_country", "width"), wide - 18 + max(10, round(18 * 0.7)))
+
+
+def tearDownModule() -> None:
+    # Free the destroyed windows here, not in a worker thread of a later test.
+    gc.collect()
 
 
 if __name__ == "__main__":

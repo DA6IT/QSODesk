@@ -485,5 +485,10 @@ class StatsPageTests(TestCase):
         self.assertIn("Die Weltkarte ist in dieser Version nicht verfügbar.", texts)
 
 
+def tearDownModule() -> None:
+    # Free the destroyed windows here, not in a worker thread of a later test.
+    gc.collect()
+
+
 if __name__ == "__main__":
     main()
