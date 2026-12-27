@@ -6,11 +6,13 @@
 
 ### Added
 
-- **Abgleich mit Nexus (KD9TAW):** neue Karte **Schnittstellen → Nexus**, standardmäßig aus und je Profil einstellbar. QSODesk übernimmt fehlende QSOs aus dem Nexus-Logbuch (`log.adi`, wird nur gelesen) und sendet neue QSOs an den UDP-Port von Nexus (2239). Beide Richtungen lassen sich einzeln abschalten. Ein gelöschtes QSO kommt durch den Abgleich nicht zurück; Änderungen an vorhandenen QSOs werden nicht übertragen. Fehlen in Nexus mehr als 25 QSOs, speichert QSODesk sie als ADIF-Datei für „Import ADIF“ in Nexus.
+- **Abgleich mit Nexus (KD9TAW):** neue Karte **Schnittstellen → Nexus**, standardmäßig aus und je Profil einstellbar. QSODesk übernimmt fehlende QSOs aus dem Nexus-Logbuch (`log.adi`, wird nur gelesen) und sendet neue QSOs an den UDP-Port von Nexus (2239). Beide Richtungen lassen sich einzeln abschalten. Ein gelöschtes QSO kommt durch den Abgleich nicht zurück; Änderungen an vorhandenen QSOs werden nicht übertragen. Fehlen in Nexus mehr als 25 QSOs, speichert QSODesk sie als ADIF-Datei für „Import ADIF“ in Nexus. Nach dem Wiederherstellen eines Backups ist der Abgleich ausgeschaltet.
 
 ### Fixed
 
 - **ADIF-Import:** Dateien, deren Feldlängen in Bytes gezählt sind (zum Beispiel von Nexus), werden auch mit Umlauten richtig gelesen. Bisher bekam ein solcher Wert ein `<` zu viel, und das folgende Feld ging verloren.
+- **UDP Logging:** Ein SSB-QSO, das ein Programm wie Nexus zweimal meldet (einmal als SSB, einmal mit Seitenband USB oder LSB), wird nur noch einmal gespeichert. Das Seitenband wird ergänzt.
+- **ADIF-Export:** Der Logordner eines Profils wird als Ziel abgelehnt. Eine dort abgelegte Datei wurde beim nächsten Start ins Logbuch übernommen und brachte gelöschte QSOs zurück.
 - **ADIF:** FT8 wird jetzt als `MODE=FT8` geschrieben, wie es der ADIF-Standard vorsieht, bisher als `MFSK` mit `SUBMODE=FT8`. Manche Programme, zum Beispiel Nexus, haben solche QSOs nur als „MFSK“ übernommen und beim erneuten Import doppelt angelegt. JTTY wird als `MFSK` mit `SUBMODE=JTTY` geschrieben. Vorhandene Logdateien bleiben lesbar und werden beim nächsten Schreiben umgestellt; am Abgleich mit Wavelog ändert sich nichts.
 
 ## [1.0.1] - 2026-12-26

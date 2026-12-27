@@ -263,12 +263,14 @@ WHATS_NEW["1.1.0"] = (
     "Neu: QSODesk gleicht sein Logbuch mit Nexus ab, in beide Richtungen. Einschalten unter Schnittstellen → Nexus.",
     "Ein gelöschtes QSO kommt durch den Nexus-Abgleich nicht zurück. Änderungen an vorhandenen QSOs werden nicht übertragen.",
     "Behoben: ADIF-Dateien aus Programmen wie Nexus werden auch mit Umlauten vollständig gelesen.",
+    "Behoben: SSB-QSOs, die ein Programm wie Nexus per UDP doppelt meldet, stehen nur noch einmal im Logbuch.",
     "Behoben: Exportierte FT8-QSOs tragen jetzt die richtige Betriebsart. Manche Programme haben sie bisher nur als „MFSK“ erkannt und doppelt angelegt.",
 )
 WHATS_NEW_EN["1.1.0"] = (
     "New: QSODesk syncs its logbook with Nexus in both directions. Switch it on under Interfaces → Nexus.",
     "A deleted QSO does not come back through the Nexus sync. Edits to existing QSOs are not transferred.",
     "Fixed: ADIF files from programs such as Nexus are now read completely, also with umlauts.",
+    "Fixed: SSB QSOs that a program such as Nexus reports twice over UDP are now logged only once.",
     "Fixed: exported FT8 QSOs now carry the correct mode. Some programs only recognised them as “MFSK” and added them twice.",
 )
 

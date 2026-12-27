@@ -234,6 +234,8 @@ Good to know:
 - If **more than 25 QSOs** are missing in Nexus, for example on the first sync, QSODesk does not send them one by one. Click **Save ADIF for Nexus …** and read the file in Nexus with “Import ADIF”.
 - **Deleted QSOs** do not come back through the sync, whichever side you delete them on. The QSO stays on the other side; delete it there yourself if needed.
 - **Edits** to existing QSOs are not transferred.
+- If you correct or delete a QSO in Nexus that QSODesk has just sent, before QSODesk has seen it there, QSODesk sends it again. After a correction the QSO may then exist twice. Wait until the status line no longer shows “not in Nexus yet”.
+- **Second QSO with the same station:** QSODesk takes it over from Nexus if the reports differ. The same QSO logged several times is counted as “repeated entries” and skipped. Nexus, in turn, does not accept a second QSO with the same station on the same band and mode within 5 minutes; the status line shows it as “refused by Nexus as duplicates”.
 - QSOs with another station callsign and test entries with your own callsign as the other station are skipped and counted.
 - Nexus also uploads received QSOs to its own online services if they are switched on there. If Wavelog or QSODesk does your uploads, switch these services off in Nexus.
 
@@ -246,6 +248,8 @@ If Nexus is not running, there is no error message. The status line on the card 
 ## 12. Backup and restore
 
 **Settings → General → Data & backup** creates a ZIP containing all profiles, app preferences, metadata and ADI logs, including external log directories. Treat it like a credential because stored tokens may be included. Restore validates format, paths and limits, creates a safety backup first, restores into safe profile directories and then closes the app for a clean restart.
+
+The **Nexus sync** is switched off after a restore because it can bring back QSOs you have deleted since the backup. Check your logbook first, then switch it on again under **Interfaces → Nexus**.
 
 ## 13. Updates and What's new
 

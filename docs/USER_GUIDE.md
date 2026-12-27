@@ -554,6 +554,8 @@ Gut zu wissen:
 - Fehlen in Nexus **mehr als 25 QSOs**, zum Beispiel beim ersten Abgleich, sendet QSODesk sie nicht einzeln. Klicke **ADIF für Nexus speichern …** und lies die Datei in Nexus mit „Import ADIF“ ein.
 - **Gelöschte QSOs** kommen durch den Abgleich nicht zurück, egal auf welcher Seite du sie löschst. Auf der anderen Seite bleibt das QSO stehen; lösche es dort bei Bedarf selbst.
 - **Änderungen** an vorhandenen QSOs werden nicht übertragen.
+- Korrigierst oder löschst du in Nexus ein gerade von QSODesk gesendetes QSO, bevor QSODesk es dort gesehen hat, sendet QSODesk es noch einmal. Bei einer Korrektur kann es dann doppelt vorhanden sein. Warte deshalb, bis die Statuszeile kein „noch nicht in Nexus angekommen“ mehr zeigt.
+- **Zweites QSO mit derselben Station:** QSODesk übernimmt es aus Nexus, wenn die Rapporte abweichen. Mehrfach geloggte gleiche QSOs werden als „Wiederholungen“ gezählt und übersprungen. Umgekehrt nimmt Nexus kein zweites QSO mit derselben Station auf gleichem Band und Mode innerhalb von 5 Minuten an; die Statuszeile zeigt es als „von Nexus als doppelt abgelehnt“.
 - QSOs mit einem anderen Stationsrufzeichen und Testeinträge mit deinem eigenen Rufzeichen als Gegenstation werden übersprungen und gezählt.
 - Nexus lädt empfangene QSOs auch zu seinen eigenen Online-Diensten hoch, wenn sie dort eingeschaltet sind. Lässt du Wavelog oder QSODesk hochladen, schalte die Dienste in Nexus aus.
 
@@ -566,6 +568,8 @@ Unter **Einstellungen → Allgemein → Daten & Backup** erstellt **Backup erste
 **Backup wiederherstellen** prüft Inhalt, Format, Pfade und Größenlimits, zeigt Herkunft und Profilzahl an und verlangt eine ausdrückliche Bestätigung. Vor jeder Wiederherstellung erzeugt die App automatisch ein zweites Sicherheitsbackup des aktuellen Zustands. Die wiederhergestellten ADI-Dateien landen anschließend in sicheren profilbezogenen Logverzeichnissen. Nach erfolgreicher Wiederherstellung schließt sich die App und muss neu gestartet werden.
 
 Eine einzelne ADI-Datei darf bei geschlossener App ersetzt oder aus einer Sicherung zurückkopiert werden. Niemals nur die SQLite-Datei als QSO-Sicherung behandeln – ADI ist das primäre Logbuch.
+
+Der **Nexus-Abgleich** ist nach einer Wiederherstellung ausgeschaltet, weil er QSOs zurückbringen kann, die du seit dem Backup gelöscht hast. Prüfe zuerst dein Logbuch und schalte ihn dann unter **Schnittstellen → Nexus** wieder ein.
 
 ## 15. Updates
 
