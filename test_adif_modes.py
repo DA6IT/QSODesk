@@ -42,6 +42,14 @@ class AdifModeTests(unittest.TestCase):
         self.assertEqual(qso_hash(old), qso_hash(new))
         self.assertEqual(qso_to_adif_record(old), qso_to_adif_record(new))
 
+    def test_ft8_never_keeps_a_foreign_main_mode(self):
+        for main in ("DATA", "DIGI", "DIGITAL", "PKT", "MFSK"):
+            with self.subTest(main=main):
+                qso = read(record(main, "FT8"))
+                self.assertEqual(self.pair(qso), ("FT8", None))
+                fields = upload_fields(qso, "qrz", "DA6IT")
+                self.assertEqual((fields["MODE"], fields.get("SUBMODE")), ("FT8", None))
+
     def test_other_original_pairs_are_kept(self):
         for mode, submode in (("MFSK", "FT4"), ("MFSK", "JTTY"), ("MFSK", "Q65"), ("PSK", "PSK63"), ("SSB", "LSB")):
             with self.subTest(submode=submode):

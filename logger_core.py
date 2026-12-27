@@ -1065,8 +1065,8 @@ def qso_to_adif_fields(qso: dict[str, Any]) -> dict[str, Any]:
     mode, submode = _mode_for_adif(str(qso.get("mode") or ""))
     original_main, _, original_sub = str(qso.get("adif_main_mode") or "").upper().partition("/")
     # FT8 is a MODE of its own in ADIF.  Up to v1.0.1 it was written as
-    # MFSK/FT8, so that pair from an older file is not carried on.
-    wrong_pair = (original_main, original_sub) == ("MFSK", "FT8")
+    # MFSK/FT8, other programs write DATA/FT8: no such pair is carried on.
+    wrong_pair = original_sub == "FT8"
     if submode is None and original_main and original_sub == mode and original_main != mode and not wrong_pair:
         # Original pair from the ADIF file, still valid for this mode.
         mode, submode = original_main, original_sub
