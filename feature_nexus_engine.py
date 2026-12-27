@@ -7,6 +7,10 @@ never answers, so a contact counts as arrived only once log.adi shows it.
 Two tables in the profile database remember what was in both logbooks before.
 That is what keeps deleted contacts deleted: a Nexus record seen once is never
 imported again, and a local QSO that was in Nexus once is never sent again.
+
+Both logbooks are matched one to one.  A Nexus record left over is a second
+contact with the same station and imported, unless its reports show that it is
+the same contact logged again.
 """
 from __future__ import annotations
 
@@ -16,19 +20,20 @@ import threading
 import time
 import uuid
 from collections import deque
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from feature_nexus_data import (
-    SETTING_LAST_RESULT, SNAPSHOT_FIELDS, Contact, ContactIndex, NexusLog, NexusNotReady, NexusRecord,
-    NexusSettings, base_call, build_datagram, default_nexus_log, file_stamp, nexus_import_file, read_nexus_log,
-    sendable,
+    RANK_REFUSED, RANK_SAME_REPORTS, SETTING_LAST_RESULT, SNAPSHOT_FIELDS, Candidate, Contact, ContactIndex,
+    NexusLog, NexusNotReady, NexusRecord, NexusSettings, base_call, build_datagram, default_nexus_log, file_stamp,
+    nexus_import_file, pair_contacts, read_nexus_log, sendable,
 )
 from local_ports import local_udp_port_used
-from logger_core import qso_hash, utc_now_iso
-from qso_duplicates import group_repeated_logs, group_representative
+from logger_core import qso_hash, refuse_log_folder, utc_now_iso
+from qso_duplicates import group_repeated_logs
 from wsjtx_sync import _active_station_call, _normalize_qso
 
 # Nexus takes 30 contacts at once and then 10 per minute from one computer and
@@ -48,6 +53,8 @@ ORIGIN = "origin"  # came from Nexus: never send
 SENT = "sent"
 FILED = "filed"  # written to an ADIF file for Nexus' own import
 FAILED = "failed"
+REFUSED = "refused"  # Nexus has another contact with this station within 300 s: never send
+_SETTLED = (PRESENT, ORIGIN, REFUSED)
 _NEW_STATE = {"state": "", "snapshot": "", "attempts": 0, "sent_at": 0.0, "next_try": 0.0}
 
 
@@ -63,6 +70,8 @@ class NexusResult:
     waiting: int = 0
     filed: int = 0
     failed: int = 0
+    refused: int = 0
+    repeats: int = 0
     offer: int = 0
     skipped_station: int = 0
     skipped_own: int = 0
@@ -88,10 +97,26 @@ class NexusMemory:
             )
             db._commit()
 
-    def seen(self) -> tuple[set[str], set[str]]:
+    @contextmanager
+    def atomic(self):
+        """All or nothing, also when the program ends in between."""
+        with self.db.bulk():
+            self.db.conn.execute("SAVEPOINT nexus")
+            try:
+                yield
+            except BaseException:
+                self.db.conn.execute("ROLLBACK TO nexus")
+                raise
+            finally:
+                self.db.conn.execute("RELEASE nexus")
+
+    def seen(self) -> tuple[dict[str, str], dict[str, str]]:
+        """Local QSO of each Nexus record by id and by fingerprint; "" for a repeated log."""
         with self.db.lock:
-            rows = self.db.conn.execute("SELECT nexus_id, fingerprint FROM nexus_seen").fetchall()
-        return {str(r[0]) for r in rows}, {str(r[1]) for r in rows}
+            rows = self.db.conn.execute(
+                "SELECT nexus_id, fingerprint, local_id FROM nexus_seen ORDER BY local_id"
+            ).fetchall()
+        return {str(r[0]): str(r[2]) for r in rows}, {str(r[1]): str(r[2]) for r in rows}
 
     def add_seen(self, records: Iterable[tuple[NexusRecord, str]]) -> None:
         now = utc_now_iso()
@@ -99,7 +124,8 @@ class NexusMemory:
         if rows:
             with self.db.lock:
                 self.db.conn.executemany(
-                    "INSERT OR IGNORE INTO nexus_seen(nexus_id,fingerprint,local_id,seen_at) VALUES(?,?,?,?)", rows,
+                    "INSERT INTO nexus_seen(nexus_id,fingerprint,local_id,seen_at) VALUES(?,?,?,?)"
+                    " ON CONFLICT(nexus_id) DO UPDATE SET local_id=excluded.local_id", rows,
                 )
                 self.db._commit()
 
@@ -175,6 +201,7 @@ class NexusEngine:
         self._lock = threading.Lock()
         self._memory: NexusMemory | None = None
         self._log: NexusLog | None = None
+        self._usable: list[NexusRecord] = []
         self._log_path: Path | None = None
         self._done_stamps: tuple | None = None
         self._first_noticed: dict[str, float] = {}
@@ -244,11 +271,12 @@ class NexusEngine:
             local_id: contact for local_id, contact in ((i, Contact.of(q)) for i, q in local.items())
             if contact.station in ("", own_call)
         }
-        usable = self._usable_records(log.records, own_call, result)
+        usable = self._usable = self._usable_records(log.records, own_call, result)
         states = self.memory.states()
 
-        self._confirm(own_local, usable, states)
-        self._import(settings, manual, may_import, own_call, local, own_local, usable, states, result)
+        links, missing, repeats = self._match(local, own_local, usable, states)
+        self._import(settings, manual, may_import, own_call, local, links, missing, repeats, states, result)
+        result.refused = sum((states.get(i) or {}).get("state") == REFUSED for i in own_local)
         self._export(settings, manual, own_call, local, own_local, states, hold, log, result)
         return result
 
@@ -266,121 +294,176 @@ class NexusEngine:
                 usable.append(record)
         return usable
 
-    def _confirm(self, own_local: dict[str, Contact], usable: list[NexusRecord], states: dict[str, dict]) -> None:
-        """Note every local QSO that Nexus has (or would refuse as a duplicate)."""
-        open_ids = [i for i in own_local if (states.get(i) or {}).get("state") not in (PRESENT, ORIGIN)]
-        if not open_ids:
-            return
-        index = ContactIndex()
-        app_ids = set()
-        for record in usable:
-            index.add(record.contact)
-            app_ids.add(record.app_id)
-        present = []
-        for local_id in open_ids:
-            contact, row = own_local[local_id], states.get(local_id)
-            as_sent = _snapshot_contact(row["snapshot"]) if row is not None else None
-            if (
-                local_id in app_ids or index.find(contact) or index.find(contact, refused=True)
-                or (as_sent is not None and index.find(as_sent))
-            ):
-                present.append(local_id)
-        self.memory.mark(present, PRESENT)
-        for local_id in present:
-            # The snapshot stays for this run: the import must still recognise
-            # a QSO that was edited here after it had been sent.
-            states[local_id] = {**_NEW_STATE, **states.get(local_id, {}), "state": PRESENT}
+    def _match(
+        self, local: dict[str, dict], own_local: dict[str, Contact], usable: list[NexusRecord],
+        states: dict[str, dict],
+    ) -> tuple[dict[int, str], list[int], dict[int, int]]:
+        """Pair both logbooks and remember what is new.
 
-    # ---- Nexus -> QSODesk ----------------------------------------------
-    def _import(
-        self, settings: NexusSettings, manual: bool, may_import: bool, own_call: str, local: dict[str, dict],
-        own_local: dict[str, Contact], usable: list[NexusRecord], states: dict[str, dict], result: NexusResult,
-    ) -> None:
-        seen_ids, seen_prints = self.memory.seen()
+        Returns by position in ``usable``: the local QSO of each known record
+        ("" for a repeated log), the records missing here, and the records that
+        only repeat another one.
+        """
+        by_id, by_print = self.memory.seen()
+        links: dict[int, str] = {}
+        news: dict[int, str] = {}
+        for index, record in enumerate(usable):
+            linked = by_id.get(record.nexus_id)
+            if linked is None:
+                linked = by_print.get(record.fingerprint)
+                if linked is not None:
+                    news[index] = linked  # known contact with a new id
+            if linked is not None:
+                links[index] = linked
+        taken = {local_id for local_id in links.values() if local_id}
 
-        def is_seen(record: NexusRecord) -> bool:
-            return record.nexus_id in seen_ids or record.fingerprint in seen_prints
-
-        unseen = [record for record in usable if not is_seen(record)]
-        if not unseen:
-            self._drop_details(())
-            return
-        index = ContactIndex()
-        for local_id, contact in own_local.items():
-            index.add(contact, local_id)
-        # Contacts sent to or received from Nexus whose local QSO was changed
-        # or deleted before log.adi showed them.
+        # QSOs without a partner.  What was in Nexus before has one that is
+        # gone now; only the very same contact may take its place.
+        versions: dict[str, list[Contact]] = {i: [c] for i, c in own_local.items() if i not in taken}
         for local_id, row in states.items():
-            contact = _snapshot_contact(row["snapshot"])
-            if contact is not None:
-                index.add(contact, local_id)
-        gone = self.memory.deleted_ids() if any(record.app_id for record in unseen) else set()
+            as_sent = _snapshot_contact(row["snapshot"])
+            if as_sent is not None and local_id not in taken:
+                versions.setdefault(local_id, []).append(as_sent)
+        fresh = [index for index in range(len(usable)) if index not in links]
+        pairs = self._pair_by_app_id(usable, fresh, local, own_local, versions, states)
+        paired = set(pairs.values())
+        # A known record whose QSO is no longer here: the QSO may have come
+        # back with a new id (from Wavelog, for example).
+        orphans = [index for index, local_id in links.items() if local_id not in local]
+        pairs.update(pair_contacts(
+            [
+                Candidate(i, tuple(c), RANK_SAME_REPORTS if (states.get(i) or {}).get("state") == PRESENT
+                          else RANK_REFUSED)
+                for i, c in versions.items() if i not in paired
+            ],
+            [Candidate(i, (usable[i].contact,)) for i in fresh if i not in pairs]
+            + [Candidate(i, (usable[i].contact,), RANK_SAME_REPORTS) for i in orphans],
+        ))
+        news.update(pairs)
+        links.update(pairs)
 
-        known: list[tuple[NexusRecord, str]] = []
-        missing: list[tuple[list[NexusRecord], NexusRecord]] = []
-        # Repeated logs of one contact are one contact, as in the WSJT-X sync.
-        # The groups are built from every record: a repeat of a seen contact
-        # is not a new one.
-        for group in self._groups(usable):
-            fresh = [record for record in group if not is_seen(record)]
-            if not fresh:
-                continue
-            match = next(
-                (hit for hit in (
-                    record.app_id if record.app_id in local or record.app_id in gone or record.app_id in states
-                    else index.find(record.contact)
-                    for record in group
-                ) if hit), None,
-            )
-            if match is not None or len(fresh) < len(group):
-                known.extend((record, match or "") for record in fresh)
-            else:
-                missing.append((group, self._representative(group)))
-        self.memory.add_seen(known)
+        missing, repeats = self._missing_and_repeats(usable, links)
+        news.update({index: "" for index, other in repeats.items() if other in links})
+        self._remember_match(own_local, usable, states, set(pairs.values()), news)
+        return links, missing, repeats
 
-        if not settings.import_enabled:
-            self._drop_details(record for group, _first in missing for record in group)
-            return
-        now = self.now()
-        # Nothing to wait for on the first run and when the user asks for it.
-        since = now - self.import_delay if manual or self._runs == 0 else now
-        self._first_noticed = {
-            first.nexus_id: min(since, self._first_noticed.get(first.nexus_id, since)) for _group, first in missing
-        }
-        ready = [
-            (group, first) for group, first in missing
-            if now - self._first_noticed[first.nexus_id] >= self.import_delay
-        ]
-        result.import_deferred = len(missing) - len(ready)
-        self._drop_details(record for group, _first in missing for record in group)
-        if not ready:
-            return
-        if not may_import:
-            result.import_waiting = len(ready)
-            return
-        result.imported = self._add_to_store(ready, own_call, local, states)
+    def _pair_by_app_id(
+        self, usable: list[NexusRecord], fresh: list[int], local: dict[str, dict], own_local: dict[str, Contact],
+        versions: dict[str, list[Contact]], states: dict[str, dict],
+    ) -> dict[int, str]:
+        """Records that name the QSODesk QSO they were made from."""
+        named = [index for index in fresh if usable[index].app_id]
+        if not named:
+            return {}
+        gone = self.memory.deleted_ids()
+        pairs: dict[int, str] = {}
+        best: dict[str, tuple[int, int]] = {}
+        for index in named:
+            local_id = usable[index].app_id
+            if local_id not in own_local:
+                if local_id in local or local_id in gone or local_id in states:
+                    pairs[index] = local_id  # deleted here, or now of another station
+            elif local_id in versions:
+                distance = abs((usable[index].contact.when or 0) - (own_local[local_id].when or 0))
+                best[local_id] = min(best.get(local_id, (distance, index)), (distance, index))
+        pairs.update({index: local_id for local_id, (_distance, index) in best.items()})
+        return pairs
 
     @staticmethod
-    def _groups(records: list[NexusRecord]) -> list[list[NexusRecord]]:
+    def _missing_and_repeats(usable: list[NexusRecord], links: dict[int, str]) -> tuple[list[int], dict[int, int]]:
+        """Records without a QSO here: second contacts, and {repeated log: the record it repeats}."""
+        rest = sorted((i for i in range(len(usable)) if i not in links), key=lambda i: (usable[i].contact.when, i))
+        if not rest:
+            return [], {}
+        kept = ContactIndex()
+        for index, local_id in links.items():
+            if local_id:
+                kept.add(usable[index].contact, index)
         rows = []
-        for record in records:
+        for index, record in enumerate(usable):
             contact = record.contact
             when = datetime.fromtimestamp(contact.when or 0, tz=timezone.utc)
             rows.append({
                 "call": contact.call, "band": contact.band, "mode": contact.mode, "freq": contact.freq,
                 "qso_date": when.strftime("%Y-%m-%d"), "time_on": when.strftime("%H%M%S"),
-                "time_off": record.time_off, "rst_sent": contact.reports[0], "rst_rcvd": contact.reports[1],
-                "_record": record,
+                "time_off": record.time_off, "_index": index,
             })
-        return [[row["_record"] for row in group] for group in group_repeated_logs(rows)]
+        group_of = {
+            row["_index"]: number for number, group in enumerate(group_repeated_logs(rows)) for row in group
+        }
+        missing, repeats = [], {}
+        for index in rest:
+            contact = usable[index].contact
+            other = next((
+                value for near, value in kept.beside(contact)
+                if contact.repeats(near) or (group_of[value] == group_of[index] and contact.reports_close(near))
+            ), None)
+            if other is None:
+                missing.append(index)
+                kept.add(contact, index)
+            else:
+                repeats[index] = other
+        return missing, repeats
 
-    @staticmethod
-    def _representative(group: list[NexusRecord]) -> NexusRecord:
-        rows = [
-            {"rst_sent": record.contact.reports[0], "rst_rcvd": record.contact.reports[1], "_record": record}
-            for record in group
+    def _remember_match(
+        self, own_local: dict[str, Contact], usable: list[NexusRecord], states: dict[str, dict],
+        paired: set[str], news: dict[int, str],
+    ) -> None:
+        """Note which QSOs Nexus has, and which it would refuse as duplicates."""
+        in_nexus = ContactIndex()
+        for record in usable:
+            in_nexus.add(record.contact)
+        present, refused, reopened = [], [], []
+        for local_id, contact in own_local.items():
+            row = states.get(local_id) or _NEW_STATE
+            if row["state"] in (PRESENT, ORIGIN):
+                continue
+            if local_id in paired:
+                present.append(local_id)
+            elif any(contact.refused_beside(other) for other, _value in in_nexus.beside(contact)):
+                if row["state"] != REFUSED:
+                    refused.append(local_id)
+            elif row["state"] == REFUSED and _snapshot_contact(row["snapshot"]) != contact:
+                reopened.append(local_id)  # edited since: another time or band
+        if not (present or refused or reopened or news):
+            return
+        with self.memory.atomic():
+            self.memory.mark(present, PRESENT)
+            self.memory.set_states((i, REFUSED, self.store.find(i), 0, 0.0, 0.0) for i in refused)
+            self.memory.mark(reopened, "")
+            self.memory.add_seen((usable[index], local_id) for index, local_id in news.items())
+        for state, ids in ((PRESENT, present), (REFUSED, refused), ("", reopened)):
+            for local_id in ids:
+                states[local_id] = {**_NEW_STATE, "state": state}
+
+    # ---- Nexus -> QSODesk ----------------------------------------------
+    def _import(
+        self, settings: NexusSettings, manual: bool, may_import: bool, own_call: str, local: dict[str, dict],
+        links: dict[int, str], missing: list[int], repeats: dict[int, int], states: dict[str, dict],
+        result: NexusResult,
+    ) -> None:
+        usable = self._usable
+        result.repeats = len(repeats) + sum(not local_id for local_id in links.values())
+        self._drop_details(usable[index] for index in missing)
+        if not missing or not settings.import_enabled:
+            return
+        now = self.now()
+        # Nothing to wait for on the first run and when the user asks for it.
+        since = now - self.import_delay if manual or self._runs == 0 else now
+        ids = [usable[index].nexus_id for index in missing]
+        self._first_noticed = {i: min(since, self._first_noticed.get(i, since)) for i in ids}
+        ready = [
+            index for index in missing
+            if now - self._first_noticed[usable[index].nexus_id] >= self.import_delay
         ]
-        return group_representative(rows)["_record"]
+        result.import_deferred = len(missing) - len(ready)
+        if not ready:
+            return
+        if not may_import:
+            result.import_waiting = len(ready)
+            return
+        repeated = [usable[index] for index, other in repeats.items() if other in set(ready)]
+        result.imported = self._add_to_store([usable[index] for index in ready], repeated, own_call, local, states)
 
     def _drop_details(self, keep: Iterable[NexusRecord]) -> None:
         """Keep complete QSOs in memory only for records that are still missing."""
@@ -392,35 +475,33 @@ class NexusEngine:
                 record.qso = None
 
     def _add_to_store(
-        self, ready: list[tuple[list[NexusRecord], NexusRecord]], own_call: str, local: dict[str, dict],
+        self, ready: list[NexusRecord], repeated: list[NexusRecord], own_call: str, local: dict[str, dict],
         states: dict[str, dict],
     ) -> int:
-        if any(first.qso is None for _group, first in ready):
+        if any(record.qso is None for record in ready):
             self._log = None  # read the file again on the next run
             raise NexusNotReady("busy")
         with self.store.lock:
             # A QSO may have been saved while log.adi was compared.
-            index = ContactIndex()
-            for qso in self.store.scan():
-                if str(qso["local_id"]) not in local and str(qso.get("station_call") or "").upper() in ("", own_call):
-                    index.add(Contact.of(qso), str(qso["local_id"]))
-            rows, new, known = [], [], []
-            for group, first in ready:
-                match = index.find(first.contact)
-                if match is not None:
-                    known.extend((record, match) for record in group)
-                    continue
-                row = _normalize_qso(dict(first.qso or {}), self.db)
-                row["local_id"] = str(uuid.uuid4())
-                rows.append(row)
-                new.extend((record, row["local_id"]) for record in group)
-                index.add(first.contact, row["local_id"])
+            late = [
+                Candidate(str(q["local_id"]), (Contact.of(q),)) for q in self.store.scan()
+                if str(q["local_id"]) not in local and str(q.get("station_call") or "").upper() in ("", own_call)
+            ]
+            known = pair_contacts(late, [Candidate(i, (record.contact,)) for i, record in enumerate(ready)])
+            rows, links = [], []
+            for index, record in enumerate(ready):
+                local_id = known.get(index)
+                if local_id is None:
+                    row = _normalize_qso(dict(record.qso or {}), self.db)
+                    local_id = row["local_id"] = str(uuid.uuid4())
+                    rows.append(row)
+                links.append((record, local_id))
             saved = self.store.add_many(rows)
-        with self.db.bulk():
+        with self.memory.atomic():
             for row in saved:
                 self.db.ensure_local(row["local_id"], qso_hash(row))
             self.memory.mark([row["local_id"] for row in saved], PRESENT)
-            self.memory.add_seen(known + new)
+            self.memory.add_seen(links + [(record, "") for record in repeated])
         for row in saved:
             states[row["local_id"]] = {**_NEW_STATE, "state": PRESENT}
         return len(saved)
@@ -430,7 +511,7 @@ class NexusEngine:
     def _missing_in_nexus(own_call: str, own_local: dict[str, Contact], states: dict[str, dict]) -> list[str]:
         ids = [
             local_id for local_id, contact in own_local.items()
-            if (states.get(local_id) or {}).get("state") not in (PRESENT, ORIGIN) and sendable(contact, own_call)
+            if (states.get(local_id) or {}).get("state") not in _SETTLED and sendable(contact, own_call)
         ]
         ids.sort(key=lambda i: (own_local[i].when or 0, i))
         return ids
@@ -441,8 +522,8 @@ class NexusEngine:
         result: NexusResult,
     ) -> None:
         self.next_due = None
-        if not settings.export_enabled:
-            return
+        if not settings.export_enabled or log.foreign_change:
+            return  # a log.adi Nexus no longer updates cannot show what arrives
         now = self.now()
         fresh, sent, filed, failed = [], [], [], []
         for local_id in self._missing_in_nexus(own_call, own_local, states):
@@ -481,7 +562,9 @@ class NexusEngine:
                     break
                 attempts = 1 if local_id in fresh else states[local_id]["attempts"] + 1
                 next_try = now + RETRY_SECONDS[min(attempts, len(RETRY_SECONDS)) - 1]
-                qso = local[local_id]
+                qso = self.store.find(local_id)
+                if qso is None:
+                    continue  # deleted while this run was going on
                 # Noted first: a crash in between must not lead to a second QSO.
                 self.memory.set_states([(local_id, SENT, qso, attempts, now, next_try)])
                 states[local_id] = {"state": SENT, "snapshot": snapshot_text(qso), "attempts": attempts,
@@ -508,6 +591,15 @@ class NexusEngine:
         return len(self._sent_times) < SEND_LIMIT
 
     # ---- ADIF file for Nexus' own import -------------------------------
+    def _not_in_nexus(self, own_call: str, everything: bool) -> tuple[dict[str, dict], list[str]]:
+        local = {str(q["local_id"]): q for q in self.store.scan()}
+        own_local = {i: c for i, c in ((i, Contact.of(q)) for i, q in local.items()) if c.station in ("", own_call)}
+        return local, self._missing_in_nexus(own_call, own_local, {} if everything else self.memory.states())
+
+    def count_for_file(self, *, everything: bool = False) -> int:
+        """How many QSOs ``save_import_file`` would write now."""
+        return len(self._not_in_nexus(_active_station_call(self.db), everything)[1])
+
     def save_import_file(self, settings: NexusSettings, target: Path, *, everything: bool = False) -> int:
         """Write the contacts missing in Nexus (or all) for its "Import ADIF"."""
         target = Path(target)
@@ -517,14 +609,10 @@ class NexusEngine:
             or (target.name.lower() in ("log.adi", "log.sqlite3") and target.parent.name.lower().startswith("tempo"))
         ):
             raise ValueError("Bitte eine neue Datei wählen, nicht das Logbuch selbst.")
+        refuse_log_folder(target, [self.store.log_dir])
         with self._lock:
             own_call = _active_station_call(self.db)
-            local = {str(q["local_id"]): q for q in self.store.scan()}
-            own_local = {
-                i: c for i, c in ((i, Contact.of(q)) for i, q in local.items()) if c.station in ("", own_call)
-            }
-            states = {} if everything else self.memory.states()
-            ids = self._missing_in_nexus(own_call, own_local, states)
+            local, ids = self._not_in_nexus(own_call, everything)
             if not ids:
                 return 0
             temporary = target.with_name(target.name + ".part")

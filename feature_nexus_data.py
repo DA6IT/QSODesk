@@ -20,8 +20,8 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from logger_core import (
-    ADIF_BYTE_LENGTHS_FIELD, ADIF_SUBMODE_PARENTS, APP_ID_FIELD, VERSION, adif_field_utf8, adif_fields_to_qso, band_from_mhz,
-    parse_foreign_adif_bytes, qso_to_adif_fields,
+    ADIF_BYTE_LENGTHS_FIELD, ADIF_SUBMODE_PARENTS, APP_ID_FIELD, VERSION, adif_field_utf8, adif_fields_to_qso,
+    band_from_mhz, parse_foreign_adif_bytes, qso_to_adif_fields,
 )
 from qso_duplicates import DEFAULT_FREQUENCY_TOLERANCE_MHZ
 
@@ -264,8 +264,14 @@ def _mode_pair(mode: Any) -> tuple[str, str]:
     return (ADIF_SUBMODE_PARENTS[name], name) if name in ADIF_SUBMODE_PARENTS else (name, "")
 
 
-def _adif_mode(mode: str) -> str:
-    return "FT8" if mode == "FT8" else _mode_pair(mode)[0]
+# Submodes of MFSK that are modes of their own for Nexus.
+_NEXUS_MODES = frozenset({"FT2", "FT4", "FT8", "FST4", "FST4W", "JS8", "JTTY", "Q65"})
+
+
+def _nexus_mode(mode: str) -> str:
+    """The mode as Nexus compares it: FT4 and JS8 differ, USB and LSB do not."""
+    family = _mode_pair(mode)[0]
+    return family if family in ("SSB", "MFSK") and mode not in _NEXUS_MODES else mode
 
 
 def _report(value: Any) -> str:
@@ -351,13 +357,49 @@ class Contact:
         """Nexus holds ``other`` and would therefore not take this contact."""
         return (
             self.when is not None and other.when is not None and self.band == other.band
+            and base_call(self.call) == base_call(other.call)
             and abs(self.when - other.when) <= NEXUS_DUPLICATE_SECONDS
-            and _adif_mode(self.mode) == _adif_mode(other.mode)
+            and _nexus_mode(self.mode) == _nexus_mode(other.mode)
         )
+
+    def rank(self, other: "Contact") -> tuple[int, int] | None:
+        """How well both fit together, best first: (tier, seconds apart)."""
+        if self.when is None or other.when is None:
+            return None
+        distance = abs(self.when - other.when)
+        if self.same_as(other):
+            if distance <= SAME_MOMENT_SECONDS:
+                return RANK_SAME_MOMENT, distance
+            same_reports = all(self.reports) and self.reports == other.reports
+            return (RANK_SAME_REPORTS if same_reports else RANK_NEAR), distance
+        return (RANK_REFUSED, distance) if self.refused_beside(other) else None
+
+    def repeats(self, other: "Contact") -> bool:
+        """The same contact logged again, not a second one: only with the same reports."""
+        if self.fingerprint == other.fingerprint:
+            return True
+        if not self.same_as(other):
+            return False
+        # MFSK without a submode beside the same contact with one: an older
+        # Nexus entry, whatever its reports are.
+        unnamed = {_mode_pair(self.mode), _mode_pair(other.mode)}
+        return self.reports == other.reports or (("MFSK", "") in unnamed and len(unnamed) == 2)
+
+    def reports_close(self, other: "Contact") -> bool:
+        """Both reports at most 2 dB apart (repeat logs of one digital contact)."""
+        try:
+            return all(abs(int(a) - int(b)) <= REPEAT_REPORT_DB for a, b in zip(self.reports, other.reports))
+        except ValueError:
+            return False
+
+
+SAME_MOMENT_SECONDS = 5
+REPEAT_REPORT_DB = 2
+RANK_SAME_MOMENT, RANK_SAME_REPORTS, RANK_NEAR, RANK_REFUSED = range(4)
 
 
 class ContactIndex:
-    """Contacts by station and band; ``find`` returns what was stored with a match."""
+    """Contacts by station and band, with a value for each."""
 
     def __init__(self) -> None:
         self._by_station: dict[tuple[str, str], list[tuple[Contact, Any]]] = {}
@@ -365,14 +407,39 @@ class ContactIndex:
     def add(self, contact: Contact, value: Any = True) -> None:
         self._by_station.setdefault((base_call(contact.call), contact.band), []).append((contact, value))
 
-    def find(self, contact: Contact, *, refused: bool = False) -> Any | None:
-        """The closest match in time (``refused``: Nexus' own duplicate rule)."""
-        hits = [
-            (abs((contact.when or 0) - (other.when or 0)), index, value)
-            for index, (other, value) in enumerate(self._by_station.get((base_call(contact.call), contact.band), ()))
-            if (contact.refused_beside(other) if refused else contact.same_as(other))
-        ]
-        return min(hits, key=lambda hit: hit[:2])[2] if hits else None
+    def beside(self, contact: Contact) -> list[tuple[Contact, Any]]:
+        return self._by_station.get((base_call(contact.call), contact.band), [])
+
+
+@dataclass(frozen=True)
+class Candidate:
+    """One side of ``pair_contacts``; a QSO edited after sending has two versions."""
+
+    key: Any
+    contacts: tuple[Contact, ...]
+    worst_rank: int = RANK_REFUSED
+
+
+def pair_contacts(local: Iterable[Candidate], nexus: Iterable[Candidate]) -> dict[Any, Any]:
+    """{Nexus key: local key}, one to one, best fitting pairs first."""
+    index = ContactIndex()
+    for candidate in local:
+        for contact in candidate.contacts:
+            index.add(contact, candidate)
+    ranked = []
+    for order, candidate in enumerate(nexus):
+        for contact in candidate.contacts:
+            for other, partner in index.beside(contact):
+                rank = contact.rank(other)
+                if rank is not None and rank[0] <= min(candidate.worst_rank, partner.worst_rank):
+                    ranked.append((rank, order, str(partner.key), candidate.key, partner.key))
+    pairs: dict[Any, Any] = {}
+    used = set()
+    for _rank, _order, _name, nexus_key, local_key in sorted(ranked, key=lambda row: row[:3]):
+        if nexus_key not in pairs and local_key not in used:
+            pairs[nexus_key] = local_key
+            used.add(local_key)
+    return pairs
 
 
 # ---------- records for Nexus ----------
@@ -467,6 +534,8 @@ def format_nexus_result(data: dict[str, Any], tr: Callable[[str], str]) -> str:
             ("open", "{n} noch zu senden"),
             ("filed", "{n} in einer ADIF-Datei, noch nicht in Nexus"),
             ("failed", "{n} von Nexus nicht angenommen"),
+            ("refused", "{n} von Nexus als doppelt abgelehnt"),
+            ("repeats", "{n} Wiederholungen in Nexus übersprungen"),
             ("skipped_station", "{n} mit anderem Stationsrufzeichen übersprungen"),
             ("skipped_own", "{n} mit dem eigenen Rufzeichen als Gegenstation übersprungen"),
             ("invalid", "{n} unvollständige Einträge übersprungen"),
