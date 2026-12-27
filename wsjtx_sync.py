@@ -19,7 +19,7 @@ from logger_core import (
     adif_field,
     adif_fields_to_qso,
     band_from_mhz,
-    parse_adif,
+    parse_foreign_adif_bytes,
     qso_hash,
     qso_to_adif_fields,
 )
@@ -452,15 +452,15 @@ def read_wsjtx_qsos(path: Path) -> list[dict[str, Any]]:
         return []
 
     try:
-        text = _read_text(path)
+        raw = path.read_bytes()
     except OSError as exc:
         raise WsjtxSyncError(f"WSJT-X/WS-Log konnte nicht gelesen werden: {exc}") from exc
 
-    if not text.strip():
+    if not raw.strip():
         return []
 
     try:
-        return [adif_fields_to_qso(fields) for fields in parse_adif(text)]
+        return [adif_fields_to_qso(fields) for fields in parse_foreign_adif_bytes(raw)]
     except Exception as exc:
         raise WsjtxSyncError(f"WSJT-X/WS-ADIF konnte nicht ausgewertet werden: {exc}") from exc
 

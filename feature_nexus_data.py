@@ -20,8 +20,8 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from logger_core import (
-    ADIF_SUBMODE_PARENTS, APP_ID_FIELD, VERSION, adif_field_utf8, adif_fields_to_qso, band_from_mhz, parse_adif,
-    qso_to_adif_fields,
+    ADIF_BYTE_LENGTHS_FIELD, ADIF_SUBMODE_PARENTS, APP_ID_FIELD, VERSION, adif_field_utf8, adif_fields_to_qso, band_from_mhz,
+    parse_foreign_adif_bytes, qso_to_adif_fields,
 )
 from qso_duplicates import DEFAULT_FREQUENCY_TOLERANCE_MHZ
 
@@ -232,11 +232,8 @@ def read_nexus_log(path: Path, *, now: float, settle_seconds: float = 0.0) -> Ne
     body_empty = eoh is not None and not raw[eoh.end():].strip()
     if not _ENDS_WITH_EOR_RE.search(raw[-64:]) and not (body_empty and marker is not None and not foreign):
         raise NexusNotReady("empty" if body_empty else "incomplete")
-    try:
-        text = raw.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        text = raw.decode("latin-1")
-    return NexusLog(before, [_nexus_record(fields) for fields in parse_adif(text)], foreign)
+    # The mirror header says "byte lengths"; without it the file decides.
+    return NexusLog(before, [_nexus_record(fields) for fields in parse_foreign_adif_bytes(raw)], foreign)
 
 
 def _nexus_record(fields: dict[str, str]) -> NexusRecord:
@@ -413,7 +410,8 @@ def nexus_import_file(qsos: Iterable[dict[str, Any]], own_call: str) -> bytes:
     """An ADIF file with byte lengths for Nexus' own "Import ADIF"."""
     parts = [
         f"DA6IT QSODesk {VERSION} for Nexus\n", adif_field_utf8("ADIF_VER", "3.1.8"),
-        adif_field_utf8("PROGRAMID", "DA6IT QSODesk"), adif_field_utf8("PROGRAMVERSION", VERSION), "<EOH>\n",
+        adif_field_utf8("PROGRAMID", "DA6IT QSODesk"), adif_field_utf8("PROGRAMVERSION", VERSION),
+        adif_field_utf8(ADIF_BYTE_LENGTHS_FIELD, "BYTES"), "<EOH>\n",
     ]
     for qso in qsos:
         fields = qso_to_adif_fields(qso)

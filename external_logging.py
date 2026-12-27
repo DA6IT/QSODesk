@@ -11,7 +11,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Callable, Iterable
 
 from local_ports import PortConflict, is_address_in_use
-from logger_core import adif_fields_to_qso, parse_adif
+from logger_core import adif_fields_to_qso, parse_foreign_adif
 from qso_duplicates import find_duplicate_qso as _find_duplicate_qso
 
 
@@ -275,7 +275,7 @@ def _status_from_wsjt(reader: _QtReader, client_id: str) -> WsjtStatus:
 
 
 def _adif_qsos(text: str) -> tuple[dict[str, Any], ...]:
-    fields = parse_adif(text)
+    fields = parse_foreign_adif(text)
     if not fields:
         raise ValueError("UDP-Datagramm enthält keinen vollständigen ADIF-Datensatz mit <EOR>.")
     return tuple(adif_fields_to_qso(record) for record in fields)

@@ -871,39 +871,13 @@ def adif_field_utf8(name: str, value: Any) -> str:
     return f"<{name.upper()}:{len(s.encode('utf-8', 'surrogatepass'))}>{s}"
 
 
-# How far a field tag may reach when looking for the start of the next field.
-_ADIF_TAG_LOOKAHEAD = 96
-
-
-def _adif_value_end(text: str, start: int, length: int, end: int) -> int:
-    """End of a non-ASCII value whose length counts characters or UTF-8 bytes.
-
-    ``length`` characters is the rule of the own files and stays the default.
-    Byte counting is recognised by what follows: read as characters, such a
-    value swallows the beginning of the next field.
-    """
-    char_end = start + length
-    raw = text[start:min(char_end, end)].encode("utf-8", "surrogatepass")
-    if len(raw) <= length:
-        return char_end  # shorter than declared in both ways of counting
-    if raw[length] & 0xC0 == 0x80:
-        return char_end  # would cut a character in two: not a byte length
-    byte_end = start + len(raw[:length].decode("utf-8", "surrogatepass"))
-    # A field that begins inside the "characters" value proves a byte length.
-    limit = min(char_end, end)
-    tag = byte_end
-    while tag < limit and text[tag].isspace():
-        tag += 1
-    if tag < limit and FIELD_RE.match(text, tag, min(end, tag + _ADIF_TAG_LOOKAHEAD)):
-        return byte_end
-    if char_end <= end and (char_end == end or text[char_end] == "<" or text[char_end].isspace()):
-        return char_end
-    if text[byte_end] == "<" or text[byte_end].isspace():
-        return byte_end
-    return char_end
-
-
 def parse_adif(text: str) -> list[dict[str, str]]:
+    """Read ADIF whose field lengths count characters: the rule of the own files.
+
+    The own logbook must come back exactly as it was written, whatever a
+    comment contains, so nothing is guessed here.  Files and datagrams of
+    other programs go through ``parse_foreign_adif``.
+    """
     # Ignore file header; parse each record between previous EOR/start and EOR.
     # Search positions/end bounds are used instead of slicing ``text[pos:]``:
     # slicing copied the remaining file once per record (quadratic runtime).
@@ -929,18 +903,118 @@ def parse_adif(text: str) -> list[dict[str, str]]:
             length = int(m.group(2))
             start = m.end()
             # A declared length never reaches past this record's <EOR>.
-            value_end = start + length
-            value = text[start:min(value_end, end)]
-            if not value.isascii():
-                # Other programs count UTF-8 bytes instead of characters.
-                value_end = _adif_value_end(text, start, length, end)
-                value = text[start:min(value_end, end)]
+            value = text[start:min(start + length, end)]
             fields[name] = value
-            p = value_end
+            p = start + length
         if fields:
             out.append(fields)
         pos = eor.end()
     return out
+
+
+# Header field of the files QSODesk writes with byte lengths (for Nexus).
+ADIF_BYTE_LENGTHS_FIELD = "APP_AFUTOOLS_LENGTHS"
+_OWN_PROGRAM_IDS = frozenset({"DA6IT QSODESK", "DA6IT.DE OFFLINELOGGER"})
+_PROGRAM_ID_FIELD_RE = re.compile(r"<PROGRAMID:\d+(?::[^<>]*)?>([^<]*)", re.IGNORECASE)
+_BYTE_LENGTHS_RE = re.compile(rf"<(?:APP_NEXUS_MIRROR|{ADIF_BYTE_LENGTHS_FIELD}):\d+>", re.IGNORECASE)
+_OWN_RECORD_RE = re.compile(rf"\s*<{APP_ID_FIELD}:\d+>", re.IGNORECASE)
+# Unlike FIELD_RE without "<" in the name: linear on any input.
+_FOREIGN_FIELD_RE = re.compile(r"<([^<:>]+):(\d+)(?::[^<>]*)?>")
+# What has to follow a value that was cut at the right place.
+_ADIF_VALUE_FOLLOWS_RE = re.compile(r"\s*(?:<[A-Za-z0-9_]+:\d+(?::[^<>]*)?>|\Z)")
+
+
+def decode_adif(raw: bytes) -> tuple[str, bool]:
+    """(text, is UTF-8); anything else is read as ISO-8859-1."""
+    try:
+        return raw.decode("utf-8-sig"), True
+    except UnicodeDecodeError:
+        return raw.decode("iso-8859-1"), False
+
+
+def _utf8_value_end(text: str, start: int, length: int, end: int) -> tuple[int, bool]:
+    """(end of a value of ``length`` UTF-8 bytes, a character would be cut in two)."""
+    chunk = text[start:min(start + length, end)]
+    if chunk.isascii():
+        return start + length, False
+    raw = chunk.encode("utf-8", "surrogatepass")
+    if len(raw) < length:
+        return start + length, False  # longer than the record
+    cut = length
+    while cut < len(raw) and raw[cut] & 0xC0 == 0x80:
+        cut -= 1
+    return start + len(raw[:cut].decode("utf-8", "surrogatepass")), cut != length
+
+
+def _read_foreign_record(text: str, pos: int, end: int, in_bytes: bool) -> tuple[dict[str, str], int]:
+    """Fields of one record and how many values do not end where the next field begins."""
+    fields: dict[str, str] = {}
+    errors = 0
+    while True:
+        match = _FOREIGN_FIELD_RE.search(text, pos, end)
+        if match is None:
+            return fields, errors
+        start, length = match.end(), int(match.group(2))
+        pos, broken = _utf8_value_end(text, start, length, end) if in_bytes else (start + length, False)
+        fields[match.group(1).upper().strip()] = text[start:min(pos, end)]
+        if broken or pos > end or _ADIF_VALUE_FOLLOWS_RE.match(text, pos, end) is None:
+            errors += 1
+
+
+def parse_foreign_adif(text: str) -> list[dict[str, str]]:
+    """Read ADIF of another program: field lengths in characters or in UTF-8 bytes.
+
+    The header decides when it names a program whose rule is known (also for
+    files exported by QSODesk).  Otherwise the whole file is read both ways and
+    the reading in which the values end where the next field begins wins.  A
+    single record that fits only the other way (a log several programs write
+    to) is read that way.
+    """
+    eoh = EOH_RE.search(text)
+    header = text[:eoh.start()] if eoh else ""
+    program = _PROGRAM_ID_FIELD_RE.search(header)
+    program_id = program.group(1).strip().upper() if program else ""
+    known_bytes = _BYTE_LENGTHS_RE.search(header) is not None or program_id.startswith("NEXUS")
+    if program_id in _OWN_PROGRAM_IDS and not known_bytes:
+        return parse_adif(text)
+
+    # Per record: characters reading, bytes reading, written by QSODesk.
+    records: list[tuple[tuple[dict[str, str], int], tuple[dict[str, str], int], bool]] = []
+    pos = eoh.end() if eoh else 0
+    while True:
+        eor = EOR_RE.search(text, pos)
+        if eor is None:
+            break
+        end = eor.start()
+        by_bytes = _read_foreign_record(text, pos, end, True)
+        by_chars = by_bytes
+        if not known_bytes and not text[pos:end].isascii():
+            by_chars = _read_foreign_record(text, pos, end, False)
+        if by_bytes[0] or by_chars[0]:
+            records.append((by_chars, by_bytes, _OWN_RECORD_RE.match(text, pos, end) is not None))
+        pos = eor.end()
+    if known_bytes:
+        return [by_bytes[0] for _by_chars, by_bytes, _own in records]
+
+    differing = [row for row in records if row[0][0] != row[1][0]]
+    char_errors = sum(row[0][1] for row in differing)
+    byte_errors = sum(row[1][1] for row in differing)
+    # Both readings fit perfectly: read as characters, a value has swallowed
+    # white space or a complete field, which speaks for bytes.
+    in_bytes = byte_errors < char_errors or (byte_errors == char_errors == 0 and not any(row[2] for row in differing))
+    out = []
+    for (chars, chars_wrong), (raw, raw_wrong), _own in records:
+        if chars_wrong != raw_wrong:
+            out.append(chars if chars_wrong < raw_wrong else raw)
+        else:
+            out.append(raw if in_bytes else chars)
+    return out
+
+
+def parse_foreign_adif_bytes(raw: bytes) -> list[dict[str, str]]:
+    text, utf8 = decode_adif(raw)
+    # In ISO-8859-1 a character is a byte: both ways of counting agree.
+    return parse_foreign_adif(text) if utf8 else parse_adif(text)
 
 
 def adif_header() -> str:
@@ -1271,12 +1345,19 @@ class LogStore:
             records.append(qso)
         return records
 
-    def _read_file_strict(self, path: Path) -> list[dict[str, Any]]:
-        """Always read from disk; used for post-write verification."""
+    def _read_file_strict(self, path: Path, *, foreign: bool = False) -> list[dict[str, Any]]:
+        """Always read from disk; used for post-write verification.
+
+        ``foreign``: a file the user imports, maybe written by another program.
+        """
         if not path.exists() or path.stat().st_size == 0:
             return []
-        text = self._decode_adif(path)
-        fields = parse_adif(text)
+        if foreign:
+            raw = path.read_bytes()
+            text, fields = decode_adif(raw)[0], parse_foreign_adif_bytes(raw)
+        else:
+            text = self._decode_adif(path)
+            fields = parse_adif(text)
         has_eor = EOR_MARKER_RE.search(text) is not None
         if has_eor and not fields:
             raise ValueError(f"ADIF-Datei kann nicht gelesen werden: {path.name}")
@@ -1744,7 +1825,7 @@ class LogStore:
     def import_adif(self, source: Path) -> dict[str, Any]:
         source = Path(source)
         with self.lock:
-            incoming = self._read_file_strict(source)
+            incoming = self._read_file_strict(source, foreign=True)
             existing = self.scan()
             existing_ids = {str(row.get("local_id") or "") for row in existing}
             duplicate_matcher = QsoMatcher(existing)
