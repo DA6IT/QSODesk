@@ -8,7 +8,9 @@ from tkinter import messagebox, ttk
 from app_common import write_startup_log
 from callbook import CALLBOOK_SOURCE_DISABLED, enrich_qso_from_callbook, lookup_candidate
 from cat_control import format_frequency_mhz
-from external_logging import ExternalLogError, UdpLogConfig, UdpLogReceiver, find_duplicate_qso
+from external_logging import (
+    ExternalLogError, UdpLogConfig, UdpLogReceiver, adds_sideband, find_duplicate_qso,
+)
 from local_ports import busy_ports_of
 from logger_core import VERSION, band_from_mhz, qso_hash
 from ui_theme import theme
@@ -395,6 +397,14 @@ class UdpFeatureMixin:
             qso = self._prepare_external_qso(event.qso)
             duplicate = find_duplicate_qso(self.store.scan(), qso)
             if duplicate is not None:
+                if adds_sideband(duplicate, qso):
+                    # The ADIF datagram after "QSO logged" names the sideband.
+                    duplicate = self.store.update(duplicate["local_id"], {
+                        **duplicate, "mode": qso["mode"], "adif_main_mode": qso.get("adif_main_mode") or "",
+                    })
+                    self.db.ensure_local(duplicate["local_id"], qso_hash(duplicate))
+                    self.refresh_qsos()
+                    self._local_sync_change()
                 if hasattr(self, "_nexus_note_udp_qso"):
                     self._nexus_note_udp_qso(event.client_id, duplicate)
                 if self.call_var.get().strip().upper() == qso["call"]:

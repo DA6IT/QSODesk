@@ -345,8 +345,33 @@ def qso_identity(qso: dict[str, Any]) -> tuple[str, ...]:
     )
 
 
+_PHONE_MODES = frozenset({"SSB", "USB", "LSB"})
+
+
+def _mode(qso: dict[str, Any]) -> str:
+    return str(qso.get("mode") or "").strip().upper()
+
+
 def find_duplicate_qso(qsos: Iterable[dict[str, Any]], incoming: dict[str, Any]) -> dict[str, Any] | None:
-    return _find_duplicate_qso(qsos, incoming)
+    """The stored QSO that a received one repeats.
+
+    Programs send one contact twice, as "QSO logged" (mode SSB) and as ADIF
+    (SSB with the sideband): SSB, USB and LSB are the same mode here.
+    """
+    qsos = list(qsos)
+    found = _find_duplicate_qso(qsos, incoming)
+    if found is not None or _mode(incoming) not in _PHONE_MODES:
+        return found
+    phone = [
+        {**qso, "mode": "SSB", "_stored": qso} for qso in qsos
+        if _mode(qso) in _PHONE_MODES and qso.get("call") == incoming.get("call")
+    ]
+    match = _find_duplicate_qso(phone, {**incoming, "mode": "SSB"})
+    return match["_stored"] if match is not None else None
+
+
+def adds_sideband(stored: dict[str, Any], incoming: dict[str, Any]) -> bool:
+    return _mode(stored) == "SSB" and _mode(incoming) in ("USB", "LSB")
 
 
 class UdpLogReceiver:
