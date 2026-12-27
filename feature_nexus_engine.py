@@ -21,7 +21,7 @@ import time
 import uuid
 from collections import deque
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable
@@ -342,7 +342,7 @@ class NexusEngine:
         news.update(pairs)
         links.update(pairs)
 
-        missing, repeats = self._missing_and_repeats(usable, links)
+        missing, repeats = self._missing_and_repeats(usable, links, own_local)
         news.update({index: "" for index, other in repeats.items() if other in links})
         self._remember_match(own_local, usable, states, set(links.values()), news)
         return links, missing, repeats
@@ -370,7 +370,9 @@ class NexusEngine:
         return pairs
 
     @staticmethod
-    def _missing_and_repeats(usable: list[NexusRecord], links: dict[int, str]) -> tuple[list[int], dict[int, int]]:
+    def _missing_and_repeats(
+        usable: list[NexusRecord], links: dict[int, str], own_local: dict[str, Contact],
+    ) -> tuple[list[int], dict[int, int]]:
         """Records without a QSO here: second contacts, and {repeated log: the record it repeats}."""
         rest = sorted((i for i in range(len(usable)) if i not in links), key=lambda i: (usable[i].contact.when, i))
         if not rest:
@@ -378,7 +380,11 @@ class NexusEngine:
         kept = ContactIndex()
         for index, local_id in links.items():
             if local_id:
-                kept.add(usable[index].contact, index)
+                contact = usable[index].contact
+                if contact.mode == "MFSK" and local_id in own_local:
+                    # An older entry without a submode: the QSO here names it.
+                    contact = replace(contact, mode=own_local[local_id].mode)
+                kept.add(contact, index)
         rows = []
         for index, record in enumerate(usable):
             contact = record.contact
