@@ -28,7 +28,7 @@ class AdifModeTests(unittest.TestCase):
 
     def test_modes_follow_the_adif_enumeration(self):
         for mode, expected in {
-            "FT8": ("FT8", None), "FT4": ("MFSK", "FT4"), "JS8": ("MFSK", "JS8"), "JTTY": ("MFSK", "JTTY"),
+            "FT8": ("FT8", None), "FT4": ("MFSK", "FT4"), "JS8": ("MFSK", "JS8"), "JTTY": ("MFSK", "JTTY"), "FT2": ("MFSK", "FT2"),
             "Q65": ("MFSK", "Q65"), "USB": ("SSB", "USB"), "PSK31": ("PSK", "PSK31"), "CW": ("CW", None),
         }.items():
             with self.subTest(mode=mode):

@@ -954,7 +954,7 @@ def adif_header() -> str:
 
 # Frequent ADIF 3.1.x submodes and their MODE (subset of the ADIF spec).
 ADIF_SUBMODE_PARENTS = {
-    "Q65": "MFSK", "FST4": "MFSK", "FST4W": "MFSK", "JS8": "MFSK", "FSQCALL": "MFSK", "JTMS": "MFSK", "JTTY": "MFSK",
+    "Q65": "MFSK", "FST4": "MFSK", "FST4W": "MFSK", "JS8": "MFSK", "FSQCALL": "MFSK", "JTMS": "MFSK", "JTTY": "MFSK", "FT2": "MFSK",
     "MFSK8": "MFSK", "MFSK16": "MFSK", "MFSK32": "MFSK", "FREEDV": "DIGITALVOICE", "M17": "DIGITALVOICE",
     "PSK63": "PSK", "PSK125": "PSK", "PSK250": "PSK", "BPSK31": "PSK", "QPSK31": "PSK", "QPSK63": "PSK",
     "PSK31": "PSK", "PCW": "CW", "ASCI": "RTTY", "OLIVIA 8/250": "OLIVIA", "OLIVIA 8/500": "OLIVIA",
