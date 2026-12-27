@@ -854,6 +854,52 @@ def adif_field(name: str, value: Any) -> str:
     return f"<{name.upper()}:{len(s)}>{s}"
 
 
+def adif_field_utf8(name: str, value: Any) -> str:
+    """Like ``adif_field`` but with the length in UTF-8 bytes.
+
+    Programs such as Nexus count bytes.  Only for data handed to them; the own
+    logbook keeps counting characters.
+    """
+    if value is None:
+        return ""
+    s = str(value)
+    if s == "":
+        return ""
+    return f"<{name.upper()}:{len(s.encode('utf-8', 'surrogatepass'))}>{s}"
+
+
+# How far a field tag may reach when looking for the start of the next field.
+_ADIF_TAG_LOOKAHEAD = 96
+
+
+def _adif_value_end(text: str, start: int, length: int, end: int) -> int:
+    """End of a non-ASCII value whose length counts characters or UTF-8 bytes.
+
+    ``length`` characters is the rule of the own files and stays the default.
+    Byte counting is recognised by what follows: read as characters, such a
+    value swallows the beginning of the next field.
+    """
+    char_end = start + length
+    raw = text[start:min(char_end, end)].encode("utf-8", "surrogatepass")
+    if len(raw) <= length:
+        return char_end  # shorter than declared in both ways of counting
+    if raw[length] & 0xC0 == 0x80:
+        return char_end  # would cut a character in two: not a byte length
+    byte_end = start + len(raw[:length].decode("utf-8", "surrogatepass"))
+    # A field that begins inside the "characters" value proves a byte length.
+    limit = min(char_end, end)
+    tag = byte_end
+    while tag < limit and text[tag].isspace():
+        tag += 1
+    if tag < limit and FIELD_RE.match(text, tag, min(end, tag + _ADIF_TAG_LOOKAHEAD)):
+        return byte_end
+    if char_end <= end and (char_end == end or text[char_end] == "<" or text[char_end].isspace()):
+        return char_end
+    if text[byte_end] == "<" or text[byte_end].isspace():
+        return byte_end
+    return char_end
+
+
 def parse_adif(text: str) -> list[dict[str, str]]:
     # Ignore file header; parse each record between previous EOR/start and EOR.
     # Search positions/end bounds are used instead of slicing ``text[pos:]``:
@@ -880,9 +926,14 @@ def parse_adif(text: str) -> list[dict[str, str]]:
             length = int(m.group(2))
             start = m.end()
             # A declared length never reaches past this record's <EOR>.
-            value = text[start:min(start + length, end)]
+            value_end = start + length
+            value = text[start:min(value_end, end)]
+            if not value.isascii():
+                # Other programs count UTF-8 bytes instead of characters.
+                value_end = _adif_value_end(text, start, length, end)
+                value = text[start:min(value_end, end)]
             fields[name] = value
-            p = start + length
+            p = value_end
         if fields:
             out.append(fields)
         pos = eor.end()
