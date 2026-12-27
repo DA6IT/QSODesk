@@ -100,9 +100,9 @@ class FakeNexus:
         temporary = self.path.with_suffix(".tmp")
         temporary.write_bytes(text.encode("utf-8"))
         os.replace(temporary, self.path)
-        # One microsecond per write: NTFS stores steps of 100 ns.
+        # One microsecond per write (NTFS stores steps of 100 ns), never in the future.
         self.writes += 1
-        stamp = int(self.clock() * 1e9) + self.writes * 1000
+        stamp = int(self.clock() * 1e9) - 1_000_000 + self.writes * 1000
         os.utime(self.path, ns=(stamp, stamp))
 
     # -- the contact port

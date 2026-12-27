@@ -299,6 +299,7 @@ class NexusAppTests(unittest.TestCase):
         self.assertEqual(app.store.count(), 1)
 
     def save_adif(self, target: Path | str) -> None:
+        self.pump(self.idle)  # a saved file starts a sync, and the button waits for that
         self.dialogs.reset_mock()
         with mock.patch.object(feature_nexus, "filedialog") as files:
             files.asksaveasfilename.return_value = str(target)
