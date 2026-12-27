@@ -984,4 +984,14 @@ ENGLISH.update({
     "Der Nexus-Port ist der UDP-Port von QSODesk, bitte 2239 verwenden":
         "The Nexus port is the UDP port of QSODesk, please use 2239",
     "Abgleich nicht möglich, Details in startup.log": "Sync not possible, details in startup.log",
+    "{n} von Nexus als doppelt abgelehnt": "{n} refused by Nexus as duplicates",
+    "{n} Wiederholungen in Nexus übersprungen": "{n} repeated entries in Nexus skipped",
+    "Es gibt keine QSOs, die in Nexus fehlen könnten. Es wurde keine Datei gespeichert.":
+        "There are no QSOs that could be missing in Nexus. No file was saved.",
+    "Das ist der Logordner eines Profils. QSODesk übernimmt beim Start jede ADIF-Datei darin ins Logbuch, "
+    "gelöschte QSOs kämen so zurück. Bitte einen anderen Ordner wählen.":
+        "This is the log folder of a profile. At startup QSODesk takes every ADIF file in it into the logbook, "
+        "so deleted QSOs would come back. Please choose another folder.",
+    "Der Nexus-Abgleich ist jetzt ausgeschaltet, weil er seit dem Backup gelöschte QSOs zurückbringen kann.":
+        "The Nexus sync is now switched off because it can bring back QSOs deleted since the backup.",
 })

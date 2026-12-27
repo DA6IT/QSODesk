@@ -325,6 +325,25 @@ class ProfileManager:
         out.mkdir(parents=True, exist_ok=True)
         return out
 
+    def log_dirs(self) -> list[Path]:
+        """Log folders of all profiles as configured."""
+        folders = []
+        for profile in self.list_profiles():
+            path = self.metadata_path(profile["id"])
+            if not path.is_file():
+                continue
+            try:
+                connection = sqlite3.connect(path, timeout=2)
+                try:
+                    row = connection.execute("SELECT value FROM settings WHERE key='log_dir'").fetchone()
+                finally:
+                    connection.close()
+            except sqlite3.Error:
+                continue
+            if row and str(row[0] or "").strip():
+                folders.append(Path(str(row[0]).strip()).expanduser())
+        return folders
+
     def _unique_name(self, requested: str, exclude_id: str | None = None) -> str:
         name = (requested or "").strip()
         if not name:
@@ -1290,6 +1309,21 @@ def qso_to_adif_record(qso: dict[str, Any]) -> str:
 KNOWN_ADIF_FIELDS = frozenset(qso_to_adif_fields({}).keys())
 
 
+LOG_FOLDER_TEXT = (
+    "Das ist der Logordner eines Profils. QSODesk übernimmt beim Start jede ADIF-Datei darin ins Logbuch, "
+    "gelöschte QSOs kämen so zurück. Bitte einen anderen Ordner wählen."
+)
+
+
+def refuse_log_folder(target: Path, folders: Iterable[Path]) -> None:
+    """Raise ValueError when ``target`` lies directly in one of the log folders."""
+    def key(path: Path) -> str:
+        return os.path.normcase(str(Path(path).expanduser().resolve()))
+
+    if key(Path(target).parent) in {key(folder) for folder in folders}:
+        raise ValueError(LOG_FOLDER_TEXT)
+
+
 class LogStore:
     def __init__(self, log_dir: Path, profile_key: str = ""):
         self.log_dir = Path(log_dir)
@@ -1861,6 +1895,7 @@ class LogStore:
 
     def export_adif(self, target: Path, local_ids: Iterable[str] | None = None) -> dict[str, Any]:
         target = Path(target)
+        refuse_log_folder(target, [self.log_dir])
         with self.lock:
             records = self.scan()
             if local_ids is not None:

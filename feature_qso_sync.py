@@ -14,7 +14,7 @@ from dialogs import EditDialog, SyncProgressDialog
 from dx_cluster import normalize_worked_mode
 from logger_core import (
     ContestSyncEngine, SyncEngine, WavelogClient, merge_qso_records, merge_remote_into_local, qso_hash,
-    utc_now_iso,
+    refuse_log_folder, utc_now_iso,
 )
 from online_services import ServiceStateStore, merge_statuses
 from qsl_storage import QslStorage
@@ -352,6 +352,11 @@ class QsoSyncFeatureMixin:
             filetypes=(("ADIF-Datei", "*.adi"), ("Alle Dateien", "*.*")), parent=self,
         )
         if not target:
+            return
+        try:
+            refuse_log_folder(Path(target), self.profile_manager.log_dirs())
+        except ValueError as exc:
+            messagebox.showerror("ADIF-Export fehlgeschlagen", self._tr(str(exc)), parent=self)
             return
         local_ids = [row[0] for row in rows]
         store = self.store
@@ -1002,10 +1007,11 @@ class QsoSyncFeatureMixin:
         if not target:
             return
         try:
+            refuse_log_folder(Path(target), self.profile_manager.log_dirs())
             report = self.store.export_adif(Path(target))
             messagebox.showinfo("ADIF-Export abgeschlossen", f"{report['exported']} QSO(s) exportiert nach:\n{report['target']}", parent=self)
         except Exception as exc:
-            messagebox.showerror("ADIF-Export fehlgeschlagen", str(exc), parent=self)
+            messagebox.showerror("ADIF-Export fehlgeschlagen", self._tr(str(exc)), parent=self)
 
     def _sync_selection_changed(self, _event=None):
         if not hasattr(self, "sync_detail_label"):
