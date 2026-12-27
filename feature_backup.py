@@ -9,6 +9,11 @@ from logger_core import VERSION
 from ui_theme import theme
 
 
+NEXUS_OFF_TEXT = (
+    "Der Nexus-Abgleich ist jetzt ausgeschaltet, weil er seit dem Backup gelöschte QSOs zurückbringen kann."
+)
+
+
 class BackupFeatureMixin:
     def create_data_backup(self):
         stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
@@ -96,6 +101,7 @@ class BackupFeatureMixin:
             self._stop_dx_cluster_runtime(update_ui=False)
             self._stop_dx_spotter_runtime(update_ui=False)
             self._stop_udp_log_runtime(update_ui=False)
+            self._nexus_stop()
             self.db.close()
             storage_closed = True
             result = restore_backup(Path(source), self.data_dir)
@@ -124,9 +130,10 @@ class BackupFeatureMixin:
             progress.destroy()
         except tk.TclError:
             pass
+        nexus_hint = self._tr(NEXUS_OFF_TEXT) + "\n\n" if result.get("nexus_sync_off") else ""
         messagebox.showinfo(
             "Backup wiederhergestellt",
-            f"{result['profiles']} Profil(e) wurden wiederhergestellt.\n\n"
+            f"{result['profiles']} Profil(e) wurden wiederhergestellt.\n\n{nexus_hint}"
             f"Sicherheitsbackup des vorherigen Stands:\n{recovery}\n\n"
             "Die App wird jetzt geschlossen. Bitte anschließend neu starten.",
             parent=self,

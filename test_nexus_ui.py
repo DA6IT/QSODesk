@@ -12,10 +12,15 @@ from pathlib import Path
 from tkinter import ttk
 from unittest import mock
 
+import feature_backup
 import feature_nexus
 import feature_nexus_engine
-from external_logging import UdpLogEvent
+import feature_qso_sync
+import feature_settings
+from data_backup import create_backup
+from external_logging import UdpLogEvent, decode_udp_datagram
 from feature_nexus_data import NexusSettings, load_nexus_settings, save_nexus_settings
+from logger_core import MetadataDB, qso_hash
 from test_nexus_sync import START, FakeNexus
 from ui_preferences import ENGLISH
 
@@ -80,10 +85,11 @@ class NexusAppTests(unittest.TestCase):
         for thread in threading.enumerate():
             if thread.name.startswith("nexus-"):
                 thread.join(10)
-        for job in app.tk.splitlist(app.tk.call("after", "info")):
-            app.after_cancel(job)
         try:
-            app._finalize_close()
+            if not app.closing:  # restoring a backup ends the program itself
+                for job in app.tk.splitlist(app.tk.call("after", "info")):
+                    app.after_cancel(job)
+                app._finalize_close()
         except tk.TclError:
             pass
         # The recorded dialog calls hold the window (parent=...); it must be
@@ -177,6 +183,34 @@ class NexusAppTests(unittest.TestCase):
         self.pump(lambda: self.idle() and not app._nexus_manual_wanted)
         self.assertEqual((app.store.count(), len(self.sent)), (2, 1))
 
+    def receive_udp(self, *qsos: dict, client: str = "Nexus") -> None:
+        app = self.app
+        app.udp_log_receiver = mock.Mock(running=True)
+        app.db.set_setting("callbook_source", "disabled")
+        for qso in qsos:
+            app._accept_udp_log_event(app.udp_log_generation, UdpLogEvent("UDP", qso, ("127.0.0.1", 1), client))
+
+    def test_ssb_contact_sent_as_two_datagrams_is_one_qso(self):
+        app = self.app
+        logged = {**self.qso("OE1ABC"), "mode": "SSB", "freq": "14.285", "rst_sent": "59", "rst_rcvd": "57"}
+        date, clock = logged["qso_date"].replace("-", ""), logged["time_on"]
+        adif = decode_udp_datagram((
+            "<PROGRAMID:5>Nexus<EOH><CALL:6>OE1ABC<BAND:3>20m<FREQ:9>14.285000<MODE:3>SSB<SUBMODE:3>USB"
+            f"<QSO_DATE:8>{date}<TIME_ON:6>{clock}<RST_SENT:2>59<RST_RCVD:2>57<STATION_CALLSIGN:5>DA6IT<EOR>"
+        ).encode()).qsos[0]
+        self.receive_udp(logged)
+        first = app.store.scan()[0]
+        # Uploaded between the two datagrams: the added sideband is a change.
+        app.db.set_status(first["local_id"], "synced", wavelog_id=7, last_synced_hash=qso_hash(first))
+        self.receive_udp(adif, logged, adif)
+        (stored,) = app.store.scan()
+        self.assertEqual((stored["local_id"], stored["mode"], stored["rst_rcvd"]), (first["local_id"], "USB", "57"))
+        self.assertIn("<MODE:3>SSB<SUBMODE:3>USB", app.store.canonical_path.read_text(encoding="utf-8"))
+        self.assertEqual(app.db.get_meta(stored["local_id"])["status"], "modified")
+        # A sideband that is there stays, and another contact is another contact.
+        self.receive_udp({**adif, "mode": "LSB"}, {**logged, "time_on": "235959"})
+        self.assertEqual(sorted(q["mode"] for q in app.store.scan()), ["SSB", "USB"])
+
     def test_offline_is_silent(self):
         self.nexus.path.unlink()
         self.switch_on()
@@ -219,6 +253,7 @@ class NexusAppTests(unittest.TestCase):
         panel = app.nexus_panel
         self.assertFalse(panel.enabled_var.get())
         self.assertEqual(panel.path_var.get(), str(self.nexus.path))  # found automatically
+        panel.enabled_var.set(True)
         panel.port_var.set("abc")
         app._nexus_save_and_sync()
         self.dialogs.showerror.assert_called_once()
@@ -230,6 +265,125 @@ class NexusAppTests(unittest.TestCase):
             app._nexus_save_and_sync()
         run.assert_called_once()
         self.assertEqual(load_nexus_settings(app.db), NexusSettings(True, self.nexus.path, 2240, True, False))
+
+    def test_bad_port_and_other_settings(self):
+        app = self.app
+        with mock.patch.object(feature_settings, "messagebox") as boxes, \
+                mock.patch.object(app, "_reset_wavelog_monitor"):
+            # Nexus is off: its port must not keep anything from being saved.
+            app.nexus_panel.port_var.set("")
+            app.set_station.set("DK0GN")
+            app.set_operator.set("DA6IT")
+            app.save_settings()
+            boxes.showerror.assert_not_called()
+            self.assertEqual(app.db.get_setting("station_call"), "DK0GN")
+            self.assertEqual(app.nexus_panel.port_var.get(), "2239")
+            # Nexus is on: refused before the first setting is written.
+            app.nexus_panel.enabled_var.set(True)
+            app.nexus_panel.port_var.set("0")
+            app.set_station.set("DA6IT")
+            app.save_settings()
+            boxes.showerror.assert_called_once()
+            self.assertEqual(app.db.get_setting("station_call"), "DK0GN")
+            app.nexus_panel.enabled_var.set(False)
+
+    def test_timer_survives_an_error_in_the_window(self):
+        self.nexus.log_qso("OE1ABC")
+        self.switch_on()
+        app = self.app
+        with mock.patch.object(app, "refresh_qsos", side_effect=RuntimeError("Fenster")):
+            app._nexus_start_run(manual=True, may_import=True)
+            self.pump(self.idle)
+        self.assertIsNotNone(app._nexus_job)
+        self.assertIn("Nexus-Abgleich, Anzeige: RuntimeError('Fenster')", self.log)
+        self.assertEqual(app.store.count(), 1)
+
+    def save_adif(self, target: Path | str) -> None:
+        self.dialogs.reset_mock()
+        with mock.patch.object(feature_nexus, "filedialog") as files:
+            files.asksaveasfilename.return_value = str(target)
+            self.app.save_nexus_adif()
+        self.pump(lambda: not any(t.name == "nexus-adif" for t in threading.enumerate()))
+        self.app.update()
+
+    def test_adif_button_says_what_happens(self):
+        app = self.app
+        target = self.root / "for-nexus.adi"
+        self.save_adif(target)  # empty logbook
+        self.dialogs.askyesno.assert_not_called()
+        self.assertIn("keine Datei gespeichert", self.dialogs.showinfo.call_args.args[1])
+        self.assertFalse(target.exists())
+
+        self.switch_on()
+        for index, state in enumerate((feature_nexus_engine.FAILED, feature_nexus_engine.FILED)):
+            saved = app.store.add(self.qso(f"DL{index}ABC", START + index * 1000))
+            app._nexus_engine.memory.mark([saved["local_id"]], state)
+        self.save_adif(target)  # not accepted or in an earlier file: still missing
+        self.dialogs.askyesno.assert_not_called()
+        self.assertIn("2 QSOs gespeichert", self.dialogs.showinfo.call_args.args[1])
+        self.assertTrue(target.exists())
+        target.unlink()
+
+        ids = [q["local_id"] for q in app.store.scan()]
+        app._nexus_engine.memory.mark(ids[:1], feature_nexus_engine.PRESENT)
+        app._nexus_engine.memory.mark(ids[1:], feature_nexus_engine.REFUSED)
+        app._nexus_engine._remember(feature_nexus_engine.NexusResult(refused=1))
+        self.dialogs.askyesno.return_value = False
+        self.save_adif(target)  # nothing missing: asks for the whole logbook
+        question = self.dialogs.askyesno.call_args.args[1]
+        self.assertIn("1 von Nexus als doppelt abgelehnt", question)
+        self.assertIn("fehlt in Nexus nichts", question)
+        self.assertFalse(target.exists())
+
+        # Everything arrived while the file dialog was open.
+        app._nexus_engine.memory.mark(ids, feature_nexus_engine.FAILED)
+        with mock.patch.object(app._nexus_engine, "save_import_file", return_value=0):
+            self.save_adif(target)
+        self.assertNotIn("0 QSOs", self.dialogs.showinfo.call_args.args[1])
+        self.assertIn("keine Datei gespeichert", self.dialogs.showinfo.call_args.args[1])
+
+    def test_no_adif_file_into_a_log_folder(self):
+        app = self.app
+        app.store.add(self.qso("DL1ABC"))
+        other = app.profile_manager.create("Zwei")["id"]
+        for folder in (app.store.log_dir, app.profile_manager.default_log_dir(other)):
+            target = folder / "export.adi"
+            with self.subTest(folder=folder):
+                self.save_adif(target)
+                self.assertIn("Logordner", self.dialogs.showerror.call_args.args[1])
+                with mock.patch.object(feature_qso_sync, "messagebox") as boxes, \
+                        mock.patch.object(feature_qso_sync, "filedialog") as files:
+                    files.asksaveasfilename.return_value = str(target)
+                    app.export_adif()
+                    self.assertIn("Logordner", boxes.showerror.call_args.args[1])
+                    boxes.reset_mock()
+                    with mock.patch.object(app, "_qso_filter", mock.Mock(active=True)), \
+                            mock.patch.object(app, "_visible_qso_rows", return_value=[("x",)]), \
+                            mock.patch.multiple(app, _qso_view_dirty=False, _qso_write_running=False,
+                                                _qso_refresh_running=False):
+                        app.export_filtered_adif()
+                    self.assertIn("Logordner", boxes.showerror.call_args.args[1])
+                self.assertFalse(target.exists())
+
+    def test_restored_backup_switches_the_sync_off(self):
+        app = self.app
+        self.switch_on()
+        backup = self.root / "backup.zip"
+        create_backup(app.data_dir, backup, app_version="1.1.0")
+        path = app.profile_manager.metadata_path(app.active_profile_id)
+        with mock.patch.object(feature_backup, "messagebox") as boxes, \
+                mock.patch.object(feature_backup, "filedialog") as files:
+            files.askopenfilename.return_value = str(backup)
+            boxes.askyesno.return_value = True
+            app.restore_data_backup()
+            boxes.showerror.assert_not_called()
+            message = boxes.showinfo.call_args.args[1]
+            boxes.reset_mock()  # holds the window
+        self.assertIn("Nexus-Abgleich ist jetzt ausgeschaltet", message)
+        restored = MetadataDB(path)
+        self.assertFalse(load_nexus_settings(restored).enabled)
+        self.assertEqual(load_nexus_settings(restored).log_path, self.nexus.path)
+        restored.close()
 
     def test_everything_is_visible_in_the_smallest_window(self):
         app = self.app

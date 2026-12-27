@@ -633,6 +633,7 @@ def restore_backup(
         log_swaps: list[
             tuple[Path, Path, Path]
         ] = []
+        nexus_sync_off = 0
 
         for profile in manifest["profiles"]:
             profile_id = _validate_profile_id(
@@ -722,6 +723,11 @@ def restore_backup(
                 "log_dir",
                 str(safe_log_dir),
             )
+            # The backup does not know what was deleted since: a sync with
+            # Nexus would bring those QSOs back.
+            if _setting_from_db(metadata_db, "nexus_sync_enabled") == "1":
+                _set_setting(metadata_db, "nexus_sync_enabled", "0")
+                nexus_sync_off += 1
             log_swaps.append(
                 (
                     safe_log_dir,
@@ -884,6 +890,7 @@ def restore_backup(
         "profiles": len(
             manifest["profiles"]
         ),
+        "nexus_sync_off": nexus_sync_off,
         "created_utc": str(
             manifest.get("created_utc")
             or ""
