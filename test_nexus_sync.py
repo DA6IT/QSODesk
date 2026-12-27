@@ -349,8 +349,10 @@ class SyncTests(NexusCase):
             self.save(f"DL{index}XYZ", START + index, mode=mode)
             self.nexus.log_qso(f"DL{index}XYZ", START + index, MODE="MFSK")
         self.nexus.log_qso("OE1ABC", MODE="MFSK")
+        # An older double entry of a contact that has its partner already.
+        self.nexus.log_qso("DL0XYZ", START + 30, MODE="MFSK", RST_SENT="+09")
         result = self.run_sync()
-        self.assertEqual((result.imported, result.sent), (1, 0))
+        self.assertEqual((result.imported, result.sent, result.repeats), (1, 0, 1))
         self.assert_quiet()
 
     def test_phone_contacts(self):
