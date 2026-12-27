@@ -107,7 +107,7 @@ class OwnFileTests(unittest.TestCase):
         store.export_adif(target)
         without_header = self.folder / "without-header.adi"
         body = target.read_text(encoding="utf-8").split("<EOH>\n", 1)[1]
-        without_header.write_text("<EOH>\n" + body, encoding="utf-8")
+        without_header.write_text("<EOH>\n" + body, encoding="utf-8", newline="\n")
         for index, source in enumerate((target, without_header)):
             with self.subTest(source=source.name):
                 other = LogStore(self.folder / f"b{index}")

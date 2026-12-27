@@ -303,8 +303,13 @@ class NexusAppTests(unittest.TestCase):
         with mock.patch.object(feature_nexus, "filedialog") as files:
             files.asksaveasfilename.return_value = str(target)
             self.app.save_nexus_adif()
-        self.pump(lambda: not any(t.name == "nexus-adif" for t in threading.enumerate()))
-        self.app.update()
+        boxes = self.dialogs
+
+        def answered() -> bool:
+            declined = boxes.askyesno.called and boxes.askyesno.return_value is False
+            return boxes.showinfo.called or boxes.showerror.called or declined
+
+        self.pump(lambda: answered() and not any(t.name == "nexus-adif" for t in threading.enumerate()))
 
     def test_adif_button_says_what_happens(self):
         app = self.app

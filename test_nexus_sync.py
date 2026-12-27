@@ -65,7 +65,7 @@ class FakeNexus:
         self.path.parent.mkdir(parents=True)
         self.clock = clock
         self.records: list[dict[str, str]] = []
-        self.counter = 0
+        self.counter = self.writes = 0
         self.tokens, self.tokens_at = 30.0, clock()
         self.received = self.dropped_by_rate = 0
         self.lose_next = 0
@@ -100,7 +100,9 @@ class FakeNexus:
         temporary = self.path.with_suffix(".tmp")
         temporary.write_bytes(text.encode("utf-8"))
         os.replace(temporary, self.path)
-        stamp = int(self.clock() * 1e9) + self.counter
+        # One microsecond per write: NTFS stores steps of 100 ns.
+        self.writes += 1
+        stamp = int(self.clock() * 1e9) + self.writes * 1000
         os.utime(self.path, ns=(stamp, stamp))
 
     # -- the contact port
